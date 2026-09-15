@@ -78,6 +78,42 @@ static const struct wl_output_listener output_listener = {
 	.description = output_handle_description,
 };
 
+static void
+power_handle_mode(void *data, struct zwlr_output_power_v1 *power,
+	uint32_t mode)
+{
+	struct output *output = data;
+	(void)power;
+	output->power_mode = mode;
+}
+
+static void
+power_handle_failed(void *data, struct zwlr_output_power_v1 *power)
+{
+	struct output *output = data;
+	output->failed = 1;
+	if (output->power == power) {
+		zwlr_output_power_v1_destroy(output->power);
+		output->power = NULL;
+	}
+}
+
+static void
+power_handle_brightness(void *data, struct zwlr_output_power_v1 *power,
+	uint32_t value)
+{
+	struct output *output = data;
+	(void)power;
+	output->brightness = value;
+	output->has_brightness = 1;
+}
+
+static const struct zwlr_output_power_v1_listener power_listener = {
+	.mode = power_handle_mode,
+	.failed = power_handle_failed,
+	.brightness = power_handle_brightness,
+};
+
 struct output *
 output_create(struct app *app, uint32_t global_name, uint32_t version)
 {
@@ -96,6 +132,19 @@ output_create(struct app *app, uint32_t global_name, uint32_t version)
 	wl_output_add_listener(output->wl_output, &output_listener, output);
 
 	return output;
+}
+
+int
+output_ensure_power(struct output *output)
+{
+	if (output->power)
+		return 0;
+	if (!output->app->power_manager)
+		return -1;
+	output->power = zwlr_output_power_manager_v1_get_output_power(
+		output->app->power_manager, output->wl_output);
+	zwlr_output_power_v1_add_listener(output->power, &power_listener, output);
+	return 0;
 }
 
 void

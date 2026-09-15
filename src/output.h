@@ -23,5 +23,6 @@ struct output *output_create(struct app *app, uint32_t global_name,
 	uint32_t version);
 void output_destroy(struct output *output);
 struct output *output_find_by_name(struct app *app, const char *name);
+int output_ensure_power(struct output *output);
 
 #endif
