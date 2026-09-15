@@ -13,6 +13,12 @@ struct app {
 	struct zwlr_output_power_manager_v1 *power_manager;
 	struct wp_color_manager_v1 *color_manager;
 	struct wl_list outputs;
+
+	uint32_t supported_intents;
+	uint32_t supported_features;
+	uint32_t supported_tf;
+	uint32_t supported_primaries;
+	int color_done;
 };
 
 struct app *app_new(void);

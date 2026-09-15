@@ -10,6 +10,58 @@
 #include "color-management-v1-client-protocol.h"
 
 static void
+color_manager_supported_intent(void *data,
+	struct wp_color_manager_v1 *manager, uint32_t render_intent)
+{
+	struct app *app = data;
+	(void)manager;
+	app->supported_intents |= 1u << render_intent;
+}
+
+static void
+color_manager_supported_feature(void *data,
+	struct wp_color_manager_v1 *manager, uint32_t feature)
+{
+	struct app *app = data;
+	(void)manager;
+	app->supported_features |= 1u << feature;
+}
+
+static void
+color_manager_supported_tf_named(void *data,
+	struct wp_color_manager_v1 *manager, uint32_t tf)
+{
+	struct app *app = data;
+	(void)manager;
+	app->supported_tf |= 1u << tf;
+}
+
+static void
+color_manager_supported_primaries_named(void *data,
+	struct wp_color_manager_v1 *manager, uint32_t primaries)
+{
+	struct app *app = data;
+	(void)manager;
+	app->supported_primaries |= 1u << primaries;
+}
+
+static void
+color_manager_done(void *data, struct wp_color_manager_v1 *manager)
+{
+	struct app *app = data;
+	(void)manager;
+	app->color_done = 1;
+}
+
+static const struct wp_color_manager_v1_listener color_manager_listener = {
+	.supported_intent = color_manager_supported_intent,
+	.supported_feature = color_manager_supported_feature,
+	.supported_tf_named = color_manager_supported_tf_named,
+	.supported_primaries_named = color_manager_supported_primaries_named,
+	.done = color_manager_done,
+};
+
+static void
 registry_global(void *data, struct wl_registry *registry, uint32_t name,
 	const char *interface, uint32_t version)
 {
@@ -24,6 +76,8 @@ registry_global(void *data, struct wl_registry *registry, uint32_t name,
 	} else if (strcmp(interface, wp_color_manager_v1_interface.name) == 0) {
 		app->color_manager = wl_registry_bind(registry, name,
 			&wp_color_manager_v1_interface, 3);
+		wp_color_manager_v1_add_listener(app->color_manager,
+			&color_manager_listener, app);
 	}
 }
 
