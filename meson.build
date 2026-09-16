@@ -50,6 +50,7 @@ add_project_arguments(
 )
 
 common_deps = [wayland_client, math]
+shim_deps = common_deps + [cc.find_library('dl', required: false)]
 
 wl_proto_lib = static_library('wrenk-protos',
 	wl_protos_src + wl_protos_headers,
@@ -76,6 +77,7 @@ executable('wrenk',
 
 shared_library('wrenkshim',
 	files('src/shim.c'),
-	dependencies: common_deps + [wl_proto_dep],
+	dependencies: shim_deps + [wl_proto_dep],
 	install: true,
 )
+
