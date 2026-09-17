@@ -69,6 +69,10 @@ registry_global(void *data, struct wl_registry *registry, uint32_t name,
 
 	if (strcmp(interface, wl_output_interface.name) == 0) {
 		output_create(app, name, version);
+	} else if (strcmp(interface, wl_compositor_interface.name) == 0) {
+		app->compositor = wl_registry_bind(registry, name,
+			&wl_compositor_interface,
+			version < 5 ? version : 5);
 	} else if (strcmp(interface,
 			zwlr_output_power_manager_v1_interface.name) == 0) {
 		app->power_manager = wl_registry_bind(registry, name,
@@ -124,6 +128,8 @@ app_destroy(struct app *app)
 		wp_color_manager_v1_destroy(app->color_manager);
 	if (app->power_manager)
 		zwlr_output_power_manager_v1_destroy(app->power_manager);
+	if (app->compositor)
+		wl_compositor_destroy(app->compositor);
 	if (app->registry)
 		wl_registry_destroy(app->registry);
 	if (app->display)

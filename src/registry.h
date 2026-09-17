@@ -10,6 +10,7 @@ struct wp_color_manager_v1;
 struct app {
 	struct wl_display *display;
 	struct wl_registry *registry;
+	struct wl_compositor *compositor;
 	struct zwlr_output_power_manager_v1 *power_manager;
 	struct wp_color_manager_v1 *color_manager;
 	struct wl_list outputs;
