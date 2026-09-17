@@ -408,8 +408,6 @@ query_output_image_description(struct app *app, struct output *output)
 		return 1;
 	}
 
-	printf("%s: image description ready\n", name);
-
 	struct wp_image_description_info_v1 *info;
 	info = wp_image_description_v1_get_information(q.desc);
 	wp_image_description_info_v1_add_listener(info, &info_listener, &q);

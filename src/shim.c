@@ -361,12 +361,14 @@ parse_luminances(const char *str, uint32_t *min, uint32_t *max,
 }
 
 static struct wp_image_description_v1 *
-build_description(void)
+build_description(int *out_fd)
 {
 	const char *primaries_env = getenv("WRENK_PRIMARIES");
 	const char *tf_env = getenv("WRENK_TF");
 	const char *luminances_env = getenv("WRENK_LUMINANCES");
 	const char *icc_env = getenv("WRENK_ICC");
+
+	*out_fd = -1;
 
 	if (icc_env) {
 		if (!(shim_features &
@@ -395,7 +397,7 @@ build_description(void)
 			fd, 0, (uint32_t)st.st_size);
 		struct wp_image_description_v1 *desc;
 		desc = wp_image_description_creator_icc_v1_create(creator);
-		close(fd);
+		*out_fd = fd;
 		return desc;
 	}
 
@@ -480,12 +482,17 @@ build_description(void)
 static void
 attach_description(struct tracked_surface *ts)
 {
+	int fd = -1;
+
 	if (!shim_manager)
 		return;
 
-	struct wp_image_description_v1 *desc = build_description();
-	if (!desc)
+	struct wp_image_description_v1 *desc = build_description(&fd);
+	if (!desc) {
+		if (fd >= 0)
+			close(fd);
 		return;
+	}
 
 	struct desc_wait w = {0};
 	wp_image_description_v1_add_listener(desc, &desc_listener, &w);
@@ -499,6 +506,8 @@ attach_description(struct tracked_surface *ts)
 		}
 		wp_image_description_v1_destroy(desc);
 		free(w.msg);
+		if (fd >= 0)
+			close(fd);
 		return;
 	}
 	free(w.msg);
@@ -511,6 +520,8 @@ attach_description(struct tracked_surface *ts)
 		ts->cm_surface, desc,
 		WP_COLOR_MANAGER_V1_RENDER_INTENT_PERCEPTUAL);
 	wp_image_description_v1_destroy(desc);
+	if (fd >= 0)
+		close(fd);
 }
 
 struct wl_proxy *
