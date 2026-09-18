@@ -1,0 +1,86 @@
+#compdef wrenk
+
+local curcontext="$curcontext" state line
+local -A opt_args
+
+_wrenk_outputs() {
+	local -a outputs
+	outputs=(${(f)"$(command wrenk power-info 2>/dev/null | sed 's/:.*//')"})
+	outputs+=('*')
+	_describe -t outputs 'output' outputs
+}
+
+_wrenk_cmds() {
+	local -a cmds
+	cmds=(
+		'power:turn an output on, off, or toggle it'
+		'brightness:set absolute or relative brightness'
+		'power-info:show power and brightness state'
+		'info:show color image description'
+		'features:list supported color capabilities'
+		'icc:dump ICC profile for an output'
+		'run:launch a command with the color shim'
+		'test:run color conformance tests'
+	)
+	_describe -t commands 'wrenk command' cmds
+}
+
+_wrenk_power() {
+	_arguments -C \
+		'1:mode:(on off toggle)' \
+		'2::output:_wrenk_outputs'
+}
+
+_wrenk_brightness() {
+	_arguments -C \
+		'1:output:_wrenk_outputs' \
+		'2:brightness value:'
+}
+
+_wrenk_power_info() {
+	_arguments -C \
+		'1::output:_wrenk_outputs'
+}
+
+_wrenk_info() {
+	_arguments -C \
+		'1::output:_wrenk_outputs'
+}
+
+_wrenk_icc() {
+	_arguments -C \
+		'1:output:_wrenk_outputs'
+}
+
+_wrenk_run() {
+	_arguments -C -s \
+		'--primaries[color primaries]:primaries:(srgb bt2020 display_p3 adobe_rgb)' \
+		'--tf[transfer function]:tf:(bt1886 gamma22 gamma28 st240 ext_linear log_100 log_316 xvycc srgb ext_srgb st2084_pq st428 hlg compound_power_2_4)' \
+		'--luminances[luminance range min,max,ref]:luminances:' \
+		'--icc[ICC profile path]:icc profile:_files' \
+		'--help[show help]' \
+		'*::command:_command_names -e'
+}
+
+_arguments -C \
+	'1: :->cmd' \
+	'*:: :->args'
+
+case "$state" in
+	cmd)
+		_wrenk_cmds
+		;;
+	args)
+		case "$line[1]" in
+			power) _wrenk_power ;;
+			brightness) _wrenk_brightness ;;
+			power-info) _wrenk_power_info ;;
+			info) _wrenk_info ;;
+			features) ;;
+			icc) _wrenk_icc ;;
+			run) _wrenk_run ;;
+			test) ;;
+			*) _wrenk_cmds ;;
+			esac
+		;;
+esac

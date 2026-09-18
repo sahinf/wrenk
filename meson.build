@@ -81,3 +81,5 @@ shared_library('wrenkshim',
 	install: true,
 )
 
+subdir('completions')
+

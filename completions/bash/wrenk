@@ -1,0 +1,74 @@
+# bash completion for wrenk
+
+_wrenk_outputs() {
+	command wrenk power-info 2>/dev/null | sed 's/:.*//'
+	echo '*'
+}
+
+_wrenk() {
+	local cur prev words cword
+	_init_completion || return
+
+	local -a cmds=(power brightness power-info info features icc run test)
+	local cmd=""
+	local i
+
+	for ((i = 1; i < cword; i++)); do
+		case "${words[i]}" in
+			-*) continue ;;
+			*) cmd="${words[i]}"; break ;;
+		esac
+	done
+
+	if [[ -z "$cmd" ]]; then
+		if [[ "$cur" == -* ]]; then
+			COMPREPLY=()
+		else
+			mapfile -t COMPREPLY < <(compgen -W "${cmds[*]}" -- "$cur")
+		fi
+		return
+	fi
+
+	case "$cmd" in
+		power)
+			case "$cword" in
+				2) mapfile -t COMPREPLY < <(compgen -W "on off toggle" -- "$cur") ;;
+				3) mapfile -t COMPREPLY < <(compgen -W "$(_wrenk_outputs)" -- "$cur") ;;
+			esac
+			;;
+		brightness)
+			case "$cword" in
+				2) mapfile -t COMPREPLY < <(compgen -W "$(_wrenk_outputs)" -- "$cur") ;;
+			esac
+			;;
+		power-info|info|icc)
+			case "$cword" in
+				2) mapfile -t COMPREPLY < <(compgen -W "$(_wrenk_outputs)" -- "$cur") ;;
+			esac
+			;;
+		run)
+			local -a run_flags=(
+				--primaries --tf --luminances --icc --help
+			)
+			case "$prev" in
+				--primaries)
+					mapfile -t COMPREPLY < <(compgen -W "srgb bt2020 display_p3 adobe_rgb" -- "$cur")
+					return
+					;;
+				--tf)
+					mapfile -t COMPREPLY < <(compgen -W "bt1886 gamma22 gamma28 st240 ext_linear log_100 log_316 xvycc srgb ext_srgb st2084_pq st428 hlg compound_power_2_4" -- "$cur")
+					return
+					;;
+				--icc)
+					_filedir
+					return
+					;;
+			esac
+			if [[ "$cur" == -* ]]; then
+				mapfile -t COMPREPLY < <(compgen -W "${run_flags[*]}" -- "$cur")
+			fi
+			;;
+	esac
+}
+
+complete -F _wrenk wrenk

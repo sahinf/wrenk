@@ -1,0 +1,3 @@
+option('zsh-completions', type: 'boolean', value: true, description: 'install zsh completions')
+option('bash-completions', type: 'boolean', value: true, description: 'install bash completions')
+option('fish-completions', type: 'boolean', value: true, description: 'install fish completions')
