@@ -89,6 +89,10 @@ cmd_run(int argc, char **argv)
 		return 1;
 	}
 
+	unsetenv("WRENK_PRIMARIES");
+	unsetenv("WRENK_TF");
+	unsetenv("WRENK_LUMINANCES");
+	unsetenv("WRENK_ICC");
 	if (primaries)
 		setenv("WRENK_PRIMARIES", primaries, 1);
 	if (tf)
