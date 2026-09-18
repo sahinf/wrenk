@@ -27,6 +27,8 @@ main(int argc, char **argv)
 		return cmd_power_info(argc - 1, argv + 1);
 	if (strcmp(argv[1], "info") == 0)
 		return cmd_info(argc - 1, argv + 1);
+	if (strcmp(argv[1], "icc") == 0)
+		return cmd_icc(argc - 1, argv + 1);
 	if (strcmp(argv[1], "features") == 0)
 		return cmd_features(argc - 1, argv + 1);
 	if (strcmp(argv[1], "run") == 0)

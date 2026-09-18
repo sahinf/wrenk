@@ -138,6 +138,182 @@ cause_name(uint32_t cause)
 	return "unknown";
 }
 
+struct icc_wait {
+	int done;
+	int has_icc;
+};
+
+static void
+icc_info_done(void *data, struct wp_image_description_info_v1 *info)
+{
+	struct icc_wait *w = data;
+	(void)info;
+	w->done = 1;
+}
+
+static void
+icc_info_icc_file(void *data, struct wp_image_description_info_v1 *info,
+	int32_t icc, uint32_t icc_size)
+{
+	struct icc_wait *w = data;
+	(void)info;
+	(void)icc_size;
+	char buf[8192];
+	ssize_t n;
+	while ((n = read(icc, buf, sizeof(buf))) > 0) {
+		if (write(STDOUT_FILENO, buf, (size_t)n) != n)
+			break;
+	}
+	close(icc);
+	w->has_icc = 1;
+}
+
+static const struct wp_image_description_info_v1_listener icc_listener = {
+	.done = icc_info_done,
+	.icc_file = icc_info_icc_file,
+};
+
+struct image_desc_query {
+	const char *output_name;
+	struct wp_image_description_v1 *desc;
+	int ready;
+	int failed;
+	uint32_t cause;
+	char *msg;
+	int info_done;
+};
+
+static void
+image_desc_ready(void *data, struct wp_image_description_v1 *desc,
+	uint32_t identity)
+{
+	struct image_desc_query *q = data;
+	(void)desc;
+	(void)identity;
+	q->ready = 1;
+}
+
+static void
+image_desc_ready2(void *data, struct wp_image_description_v1 *desc,
+	uint32_t identity_hi, uint32_t identity_lo)
+{
+	struct image_desc_query *q = data;
+	(void)desc;
+	(void)identity_hi;
+	(void)identity_lo;
+	q->ready = 1;
+}
+
+static void
+image_desc_failed(void *data, struct wp_image_description_v1 *desc,
+	uint32_t cause, const char *msg)
+{
+	struct image_desc_query *q = data;
+	(void)desc;
+	q->failed = 1;
+	q->cause = cause;
+	free(q->msg);
+	q->msg = msg ? strdup(msg) : NULL;
+}
+
+static const struct wp_image_description_v1_listener image_desc_listener = {
+	.failed = image_desc_failed,
+	.ready = image_desc_ready,
+	.ready2 = image_desc_ready2,
+};
+
+int
+cmd_icc(int argc, char **argv)
+{
+	struct app *app;
+	struct output *output;
+	struct image_desc_query q = {0};
+	struct wp_color_management_output_v1 *cm_output;
+	struct wp_image_description_info_v1 *info;
+	struct icc_wait w = {0};
+	int spins;
+
+	if (argc < 2) {
+		fprintf(stderr, "Error: usage: icc OUTPUT\n");
+		return 1;
+	}
+
+	app = app_new();
+	if (!app || app_connect(app) != 0) {
+		fprintf(stderr, "Error: failed to connect\n");
+		app_destroy(app);
+		return 1;
+	}
+	app_roundtrip(app);
+	app_roundtrip(app);
+
+	if (!app->color_manager) {
+		fprintf(stderr, "Error: color manager not available\n");
+		app_destroy(app);
+		return 1;
+	}
+
+	output = output_find_by_name(app, argv[1]);
+	if (!output) {
+		fprintf(stderr, "Error: output '%s' not found\n", argv[1]);
+		app_destroy(app);
+		return 1;
+	}
+
+	cm_output = wp_color_manager_v1_get_output(app->color_manager,
+		output->wl_output);
+	q.desc = wp_color_management_output_v1_get_image_description(cm_output);
+	q.output_name = output->name ? output->name : argv[1];
+	wp_image_description_v1_add_listener(q.desc, &image_desc_listener, &q);
+
+	spins = 0;
+	while (!q.ready && !q.failed && spins < 16) {
+		wl_display_roundtrip(app->display);
+		spins++;
+	}
+	if (q.failed) {
+		fprintf(stderr, "Error: %s: image description failed: %s: %s\n",
+			q.output_name, cause_name(q.cause),
+			q.msg ? q.msg : "");
+		free(q.msg);
+		wp_image_description_v1_destroy(q.desc);
+		wp_color_management_output_v1_destroy(cm_output);
+		app_destroy(app);
+		return 1;
+	}
+	if (!q.ready) {
+		fprintf(stderr, "Error: %s: image description not ready\n",
+			q.output_name);
+		wp_image_description_v1_destroy(q.desc);
+		wp_color_management_output_v1_destroy(cm_output);
+		app_destroy(app);
+		return 1;
+	}
+	free(q.msg);
+
+	info = wp_image_description_v1_get_information(q.desc);
+	wp_image_description_info_v1_add_listener(info, &icc_listener, &w);
+
+	spins = 0;
+	while (!w.done && spins < 16) {
+		wl_display_roundtrip(app->display);
+		spins++;
+	}
+
+	wp_image_description_v1_destroy(q.desc);
+	wp_color_management_output_v1_destroy(cm_output);
+
+	if (!w.has_icc) {
+		fprintf(stderr, "Error: %s: no ICC profile in image description\n",
+			argv[1]);
+		app_destroy(app);
+		return 1;
+	}
+
+	app_destroy(app);
+	return 0;
+}
+
 int
 cmd_features(int argc, char **argv)
 {
@@ -198,55 +374,6 @@ cmd_features(int argc, char **argv)
 	app_destroy(app);
 	return 0;
 }
-
-struct image_desc_query {
-	const char *output_name;
-	struct wp_image_description_v1 *desc;
-	int ready;
-	int failed;
-	uint32_t cause;
-	char *msg;
-	int info_done;
-};
-
-static void
-image_desc_ready(void *data, struct wp_image_description_v1 *desc,
-	uint32_t identity)
-{
-	struct image_desc_query *q = data;
-	(void)desc;
-	(void)identity;
-	q->ready = 1;
-}
-
-static void
-image_desc_ready2(void *data, struct wp_image_description_v1 *desc,
-	uint32_t identity_hi, uint32_t identity_lo)
-{
-	struct image_desc_query *q = data;
-	(void)desc;
-	(void)identity_hi;
-	(void)identity_lo;
-	q->ready = 1;
-}
-
-static void
-image_desc_failed(void *data, struct wp_image_description_v1 *desc,
-	uint32_t cause, const char *msg)
-{
-	struct image_desc_query *q = data;
-	(void)desc;
-	q->failed = 1;
-	q->cause = cause;
-	free(q->msg);
-	q->msg = msg ? strdup(msg) : NULL;
-}
-
-static const struct wp_image_description_v1_listener image_desc_listener = {
-	.failed = image_desc_failed,
-	.ready = image_desc_ready,
-	.ready2 = image_desc_ready2,
-};
 
 static void
 info_done(void *data, struct wp_image_description_info_v1 *info)
