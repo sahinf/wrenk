@@ -1005,7 +1005,7 @@ test_invalid_luminance(void)
 	struct wp_image_description_v1 *desc = create_parametric_desc(
 		app, NULL, WP_COLOR_MANAGER_V1_PRIMARIES_SRGB,
 		WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22, 1,
-		2000, 80, 10);
+		2000, 80, 0);
 	struct test_desc d = {0};
 	wp_image_description_v1_add_listener(desc, &test_desc_listener, &d);
 	(void)wait_test_desc(app, &d);
