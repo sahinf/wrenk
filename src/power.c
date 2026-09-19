@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <stdlib.h>
+#include <errno.h>
 #include <string.h>
 #include <getopt.h>
 #include <math.h>
@@ -23,23 +24,6 @@ mode_name(uint32_t mode)
 	return "unknown";
 }
 
-static int
-ensure_all_power(struct app *app)
-{
-	struct output *output;
-	int missing = 0;
-
-	wl_list_for_each(output, &app->outputs, link) {
-		if (output_ensure_power(output) != 0)
-			missing = 1;
-	}
-	if (missing) {
-		fprintf(stderr, "Error: output power manager not available\n");
-		return -1;
-	}
-	return 0;
-}
-
 static uint32_t
 percent_to_brightness(double percent)
 {
@@ -54,6 +38,14 @@ static double
 brightness_to_percent(uint32_t value)
 {
 	return (double)value / (double)UINT32_MAX * 100.0;
+}
+
+static int
+output_matches(struct output *output, int all, const char *name)
+{
+	if (all)
+		return 1;
+	return output->name && name && strcmp(output->name, name) == 0;
 }
 
 int
@@ -72,7 +64,7 @@ cmd_power(int argc, char **argv)
 	mode_arg = argv[1];
 	if (argc >= 3)
 		output_arg = argv[2];
-	if (output_arg && strcmp(output_arg, "*") == 0)
+	if (!output_arg || strcmp(output_arg, "*") == 0)
 		all = 1;
 
 	if (strcmp(mode_arg, "on") == 0) {
@@ -93,22 +85,41 @@ cmd_power(int argc, char **argv)
 		return 1;
 	}
 	app_roundtrip(app);
+	app_roundtrip(app);
 
-	if (ensure_all_power(app) != 0) {
+	if (!app->power_manager) {
+		fprintf(stderr, "Error: output power manager not available\n");
 		app_destroy(app);
 		return 1;
 	}
-	app_roundtrip(app);
 
 	int found = 0;
 	wl_list_for_each(output, &app->outputs, link) {
-		if (!all && output_arg) {
-			if (!output->name || strcmp(output->name, output_arg) != 0)
-				continue;
-		}
+		if (!output_matches(output, all, output_arg))
+			continue;
 		found = 1;
+		output_ensure_power(output);
+	}
+	if (!found) {
+		if (output_arg)
+			fprintf(stderr, "Error: output '%s' not found\n", output_arg);
+		else
+			fprintf(stderr, "Error: no outputs\n");
+		app_destroy(app);
+		return 1;
+	}
 
-		uint32_t set_mode = mode;
+	app_roundtrip(app);
+
+	wl_list_for_each(output, &app->outputs, link) {
+		uint32_t set_mode;
+
+		if (!output_matches(output, all, output_arg))
+			continue;
+		if (!output->power)
+			continue;
+
+		set_mode = mode;
 		if (mode == (uint32_t)-1) {
 			if (output->power_mode == ZWLR_OUTPUT_POWER_V1_MODE_ON)
 				set_mode = ZWLR_OUTPUT_POWER_V1_MODE_OFF;
@@ -117,16 +128,13 @@ cmd_power(int argc, char **argv)
 		}
 		zwlr_output_power_v1_set_mode(output->power, set_mode);
 	}
-	if (!found && output_arg) {
-		fprintf(stderr, "Error: output '%s' not found\n", output_arg);
-		app_destroy(app);
-		return 1;
-	}
 
 	app_roundtrip(app);
 
 	int failed = 0;
 	wl_list_for_each(output, &app->outputs, link) {
+		if (!output_matches(output, all, output_arg))
+			continue;
 		if (output->failed) {
 			fprintf(stderr, "Error: output '%s' power control failed\n",
 				output->name ? output->name : "<unknown>");
@@ -145,7 +153,9 @@ cmd_brightness(int argc, char **argv)
 	struct output *output;
 	const char *output_arg, *value_arg;
 	int relative = 0;
+	int all = 0;
 	double percent;
+	char *end;
 
 	if (argc < 3) {
 		fprintf(stderr, "Error: usage: brightness OUTPUT VALUE\n");
@@ -154,11 +164,18 @@ cmd_brightness(int argc, char **argv)
 	output_arg = argv[1];
 	value_arg = argv[2];
 
-	if (value_arg[0] == '+' || value_arg[0] == '-') {
+	if (strcmp(output_arg, "*") == 0)
+		all = 1;
+
+	if (value_arg[0] == '+' || value_arg[0] == '-')
 		relative = 1;
-		percent = strtod(value_arg, NULL);
-	} else {
-		percent = strtod(value_arg, NULL);
+
+	errno = 0;
+	percent = strtod(value_arg, &end);
+	if (end == value_arg || *end != '\0' || errno == ERANGE) {
+		fprintf(stderr, "Error: invalid brightness value '%s'\n",
+			value_arg);
+		return 1;
 	}
 
 	app = app_new();
@@ -170,47 +187,78 @@ cmd_brightness(int argc, char **argv)
 	app_roundtrip(app);
 	app_roundtrip(app);
 
-	output = output_find_by_name(app, output_arg);
-	if (!output) {
-		fprintf(stderr, "Error: output '%s' not found\n", output_arg);
-		app_destroy(app);
-		return 1;
-	}
-	if (output_ensure_power(output) != 0) {
+	if (!app->power_manager) {
 		fprintf(stderr, "Error: output power manager not available\n");
 		app_destroy(app);
 		return 1;
 	}
-	app_roundtrip(app);
 
-	if (relative) {
-		if (!output->has_brightness) {
-			fprintf(stderr, "Error: output '%s' does not report brightness\n",
-				output->name ? output->name : "<unknown>");
-			app_destroy(app);
-			return 1;
-		}
-		percent += brightness_to_percent(output->brightness);
+	int found = 0;
+	wl_list_for_each(output, &app->outputs, link) {
+		if (!output_matches(output, all, output_arg))
+			continue;
+		found = 1;
+		output_ensure_power(output);
 	}
-
-	if (percent < 0.0)
-		percent = 0.0;
-	if (percent > 100.0)
-		percent = 100.0;
-
-	zwlr_output_power_v1_set_brightness(output->power,
-		percent_to_brightness(percent));
-	app_roundtrip(app);
-
-	if (output->failed) {
-		fprintf(stderr, "Error: output '%s' brightness control failed\n",
-			output->name ? output->name : "<unknown>");
+	if (!found) {
+		fprintf(stderr, "Error: output '%s' not found\n", output_arg);
 		app_destroy(app);
 		return 1;
 	}
 
+	app_roundtrip(app);
+
+	int applied = 0;
+	wl_list_for_each(output, &app->outputs, link) {
+		double p = percent;
+
+		if (!output_matches(output, all, output_arg))
+			continue;
+		if (!output->power)
+			continue;
+
+		if (relative) {
+			if (!output->has_brightness) {
+				fprintf(stderr,
+					"Error: output '%s' does not report brightness, skipping\n",
+					output->name ? output->name : "<unknown>");
+				continue;
+			}
+			p += brightness_to_percent(output->brightness);
+		}
+
+		if (p < 0.0)
+			p = 0.0;
+		if (p > 100.0)
+			p = 100.0;
+
+		zwlr_output_power_v1_set_brightness(output->power,
+			percent_to_brightness(p));
+		applied++;
+	}
+
+	if (applied == 0) {
+		fprintf(stderr, "Error: no matching output supports brightness\n");
+		app_destroy(app);
+		return 1;
+	}
+
+	app_roundtrip(app);
+
+	int failed = 0;
+	wl_list_for_each(output, &app->outputs, link) {
+		if (!output_matches(output, all, output_arg))
+			continue;
+		if (output->failed) {
+			fprintf(stderr,
+				"Error: output '%s' brightness control failed\n",
+				output->name ? output->name : "<unknown>");
+			failed = 1;
+		}
+	}
+
 	app_destroy(app);
-	return 0;
+	return failed ? 1 : 0;
 }
 
 int
@@ -223,7 +271,7 @@ cmd_power_info(int argc, char **argv)
 
 	if (argc >= 2)
 		output_arg = argv[1];
-	if (output_arg && strcmp(output_arg, "*") == 0)
+	if (!output_arg || strcmp(output_arg, "*") == 0)
 		all = 1;
 
 	app = app_new();
@@ -233,25 +281,29 @@ cmd_power_info(int argc, char **argv)
 		return 1;
 	}
 	app_roundtrip(app);
-
-	if (ensure_all_power(app) != 0) {
-		app_destroy(app);
-		return 1;
-	}
 	app_roundtrip(app);
+
+	if (app->power_manager) {
+		wl_list_for_each(output, &app->outputs, link) {
+			if (!output_matches(output, all, output_arg))
+				continue;
+			output_ensure_power(output);
+		}
+		app_roundtrip(app);
+	}
 
 	int found = 0;
 	wl_list_for_each(output, &app->outputs, link) {
-		if (!all && output_arg) {
-			if (!output->name || strcmp(output->name, output_arg) != 0)
-				continue;
-		}
+		if (!output_matches(output, all, output_arg))
+			continue;
 		found = 1;
 
-		printf("%s: mode=%s", output->name ? output->name : "<unknown>",
-			mode_name(output->power_mode));
+		printf("%s:", output->name ? output->name : "<unknown>");
+		if (output->power)
+			printf(" mode=%s", mode_name(output->power_mode));
 		if (output->has_brightness)
-			printf(", brightness=%.2f%%", brightness_to_percent(output->brightness));
+			printf(", brightness=%.2f%%",
+				brightness_to_percent(output->brightness));
 		if (output->failed)
 			printf(", failed");
 		printf("\n");
