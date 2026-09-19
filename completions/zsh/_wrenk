@@ -6,6 +6,7 @@ local -A opt_args
 _wrenk_outputs() {
 	local -a outputs
 	outputs=(${(f)"$(command wrenk power-info 2>/dev/null | sed 's/:.*//')"})
+	(( $#outputs )) || outputs=()
 	outputs+=('*')
 	_describe -t outputs 'output' outputs
 }
@@ -26,33 +27,51 @@ _wrenk_cmds() {
 }
 
 _wrenk_power() {
+	local curcontext="$curcontext" state line
+	local -A opt_args
+
 	_arguments -C \
 		'1:mode:(on off toggle)' \
 		'2::output:_wrenk_outputs'
 }
 
 _wrenk_brightness() {
+	local curcontext="$curcontext" state line
+	local -A opt_args
+
 	_arguments -C \
 		'1:output:_wrenk_outputs' \
 		'2:brightness value:'
 }
 
 _wrenk_power_info() {
+	local curcontext="$curcontext" state line
+	local -A opt_args
+
 	_arguments -C \
 		'1::output:_wrenk_outputs'
 }
 
 _wrenk_info() {
+	local curcontext="$curcontext" state line
+	local -A opt_args
+
 	_arguments -C \
 		'1::output:_wrenk_outputs'
 }
 
 _wrenk_icc() {
+	local curcontext="$curcontext" state line
+	local -A opt_args
+
 	_arguments -C \
 		'1:output:_wrenk_outputs'
 }
 
 _wrenk_run() {
+	local curcontext="$curcontext" state line
+	local -A opt_args
+
 	_arguments -C -s \
 		'--primaries[color primaries]:primaries:(srgb bt2020 display_p3 adobe_rgb)' \
 		'--tf[transfer function]:tf:(bt1886 gamma22 gamma28 st240 ext_linear log_100 log_316 xvycc srgb ext_srgb st2084_pq st428 hlg compound_power_2_4)' \
@@ -71,6 +90,7 @@ case "$state" in
 		_wrenk_cmds
 		;;
 	args)
+		curcontext="${curcontext%:*:*}:wrenk-${line[1]}:"
 		case "$line[1]" in
 			power) _wrenk_power ;;
 			brightness) _wrenk_brightness ;;
@@ -81,6 +101,8 @@ case "$state" in
 			run) _wrenk_run ;;
 			test) ;;
 			*) _wrenk_cmds ;;
-			esac
+		esac
 		;;
 esac
+
+return 0
