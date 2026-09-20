@@ -70,8 +70,6 @@ static void
 color_manager_supported_feature(void *data,
 	struct wp_color_manager_v1 *manager, uint32_t feature)
 {
-	(void)data;
-	(void)manager;
 	shim_features |= 1u << feature;
 }
 
@@ -79,8 +77,6 @@ static void
 color_manager_supported_tf_named(void *data,
 	struct wp_color_manager_v1 *manager, uint32_t tf)
 {
-	(void)data;
-	(void)manager;
 	shim_tf |= 1u << tf;
 }
 
@@ -88,16 +84,12 @@ static void
 color_manager_supported_primaries_named(void *data,
 	struct wp_color_manager_v1 *manager, uint32_t primaries)
 {
-	(void)data;
-	(void)manager;
 	shim_primaries |= 1u << primaries;
 }
 
 static void
 color_manager_done(void *data, struct wp_color_manager_v1 *manager)
 {
-	(void)data;
-	(void)manager;
 	shim_manager_done = 1;
 }
 
@@ -112,7 +104,6 @@ static void
 registry_global(void *data, struct wl_registry *registry, uint32_t name,
 	const char *interface, uint32_t version)
 {
-	(void)data;
 	if (strcmp(interface, wp_color_manager_v1_interface.name) == 0) {
 		shim_manager = wl_registry_bind(registry, name,
 			&wp_color_manager_v1_interface,
@@ -126,9 +117,6 @@ static void
 registry_global_remove(void *data, struct wl_registry *registry,
 	uint32_t name)
 {
-	(void)data;
-	(void)registry;
-	(void)name;
 }
 
 static const struct wl_registry_listener registry_listener = {
@@ -184,8 +172,6 @@ desc_ready(void *data, struct wp_image_description_v1 *desc,
 	uint32_t identity)
 {
 	struct desc_wait *w = data;
-	(void)desc;
-	(void)identity;
 	w->ready = 1;
 }
 
@@ -194,9 +180,6 @@ desc_ready2(void *data, struct wp_image_description_v1 *desc,
 	uint32_t identity_hi, uint32_t identity_lo)
 {
 	struct desc_wait *w = data;
-	(void)desc;
-	(void)identity_hi;
-	(void)identity_lo;
 	w->ready = 1;
 }
 
@@ -205,7 +188,6 @@ desc_failed(void *data, struct wp_image_description_v1 *desc,
 	uint32_t cause, const char *msg)
 {
 	struct desc_wait *w = data;
-	(void)desc;
 	w->failed = 1;
 	w->cause = cause;
 	free(w->msg);
@@ -223,91 +205,97 @@ image_desc_wait(struct wl_display *display, struct desc_wait *w,
 	int timeout_ms)
 {
 	int fd = wl_display_get_fd(display);
+	struct pollfd pfd = { fd, POLLIN, 0 };
+	struct timespec start, now;
+	int ret, elapsed;
 
 	while (!w->ready && !w->failed && timeout_ms > 0) {
 		while (wl_display_prepare_read(display) != 0)
 			wl_display_dispatch_pending(display);
 		wl_display_flush(display);
 
-		struct pollfd pfd = { fd, POLLIN, 0 };
-		struct timespec start, now;
 		clock_gettime(CLOCK_MONOTONIC, &start);
-		int ret = poll(&pfd, 1, timeout_ms);
+		do {
+			ret = poll(&pfd, 1, timeout_ms);
+		} while (ret < 0 && errno == EINTR);
 		if (ret > 0) {
 			wl_display_read_events(display);
 			wl_display_dispatch_pending(display);
 		} else {
 			wl_display_cancel_read(display);
-			if (ret == 0)
-				break;
-			if (errno != EINTR)
+			if (ret < 0 || errno != EINTR)
 				break;
 		}
 		clock_gettime(CLOCK_MONOTONIC, &now);
-		int elapsed = (int)((now.tv_sec - start.tv_sec) * 1000 +
+		elapsed = (int)((now.tv_sec - start.tv_sec) * 1000 +
 			(now.tv_nsec - start.tv_nsec) / 1000000);
 		timeout_ms -= elapsed;
 	}
-	return w->ready;
+	return w->ready && !w->failed;
 }
+
+struct named_tf {
+	const char *name;
+	uint32_t value;
+};
+
+static const struct named_tf named_tfs[] = {
+	{ "bt1886", WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_BT1886 },
+	{ "gamma22", WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22 },
+	{ "gamma28", WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA28 },
+	{ "st240", WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_ST240 },
+	{ "ext_linear", WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_EXT_LINEAR },
+	{ "log_100", WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_LOG_100 },
+	{ "log_316", WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_LOG_316 },
+	{ "xvycc", WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_XVYCC },
+	{ "srgb", WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_SRGB },
+	{ "ext_srgb", WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_EXT_SRGB },
+	{ "pq", WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_ST2084_PQ },
+	{ "st2084_pq", WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_ST2084_PQ },
+	{ "st428", WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_ST428 },
+	{ "hlg", WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_HLG },
+	{ "compound_power_2_4",
+	  WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_COMPOUND_POWER_2_4 },
+	{ NULL, 0 },
+};
 
 static uint32_t
 named_tf_from_string(const char *name)
 {
-	if (strcmp(name, "bt1886") == 0)
-		return WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_BT1886;
-	if (strcmp(name, "gamma22") == 0)
-		return WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22;
-	if (strcmp(name, "gamma28") == 0)
-		return WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA28;
-	if (strcmp(name, "st240") == 0)
-		return WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_ST240;
-	if (strcmp(name, "ext_linear") == 0)
-		return WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_EXT_LINEAR;
-	if (strcmp(name, "log_100") == 0)
-		return WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_LOG_100;
-	if (strcmp(name, "log_316") == 0)
-		return WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_LOG_316;
-	if (strcmp(name, "xvycc") == 0)
-		return WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_XVYCC;
-	if (strcmp(name, "srgb") == 0)
-		return WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_SRGB;
-	if (strcmp(name, "ext_srgb") == 0)
-		return WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_EXT_SRGB;
-	if (strcmp(name, "pq") == 0 || strcmp(name, "st2084_pq") == 0)
-		return WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_ST2084_PQ;
-	if (strcmp(name, "st428") == 0)
-		return WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_ST428;
-	if (strcmp(name, "hlg") == 0)
-		return WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_HLG;
-	if (strcmp(name, "compound_power_2_4") == 0)
-		return WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_COMPOUND_POWER_2_4;
+	for (const struct named_tf *p = named_tfs; p->name; p++) {
+		if (strcmp(name, p->name) == 0)
+			return p->value;
+	}
 	return 0;
 }
+
+struct named_primaries {
+	const char *name;
+	uint32_t value;
+};
+
+static const struct named_primaries named_primaries_table[] = {
+	{ "srgb", WP_COLOR_MANAGER_V1_PRIMARIES_SRGB },
+	{ "pal_m", WP_COLOR_MANAGER_V1_PRIMARIES_PAL_M },
+	{ "pal", WP_COLOR_MANAGER_V1_PRIMARIES_PAL },
+	{ "ntsc", WP_COLOR_MANAGER_V1_PRIMARIES_NTSC },
+	{ "generic_film", WP_COLOR_MANAGER_V1_PRIMARIES_GENERIC_FILM },
+	{ "bt2020", WP_COLOR_MANAGER_V1_PRIMARIES_BT2020 },
+	{ "cie1931_xyz", WP_COLOR_MANAGER_V1_PRIMARIES_CIE1931_XYZ },
+	{ "dci_p3", WP_COLOR_MANAGER_V1_PRIMARIES_DCI_P3 },
+	{ "display_p3", WP_COLOR_MANAGER_V1_PRIMARIES_DISPLAY_P3 },
+	{ "adobe_rgb", WP_COLOR_MANAGER_V1_PRIMARIES_ADOBE_RGB },
+	{ NULL, 0 },
+};
 
 static uint32_t
 named_primaries_from_string(const char *name)
 {
-	if (strcmp(name, "srgb") == 0)
-		return WP_COLOR_MANAGER_V1_PRIMARIES_SRGB;
-	if (strcmp(name, "pal_m") == 0)
-		return WP_COLOR_MANAGER_V1_PRIMARIES_PAL_M;
-	if (strcmp(name, "pal") == 0)
-		return WP_COLOR_MANAGER_V1_PRIMARIES_PAL;
-	if (strcmp(name, "ntsc") == 0)
-		return WP_COLOR_MANAGER_V1_PRIMARIES_NTSC;
-	if (strcmp(name, "generic_film") == 0)
-		return WP_COLOR_MANAGER_V1_PRIMARIES_GENERIC_FILM;
-	if (strcmp(name, "bt2020") == 0)
-		return WP_COLOR_MANAGER_V1_PRIMARIES_BT2020;
-	if (strcmp(name, "cie1931_xyz") == 0)
-		return WP_COLOR_MANAGER_V1_PRIMARIES_CIE1931_XYZ;
-	if (strcmp(name, "dci_p3") == 0)
-		return WP_COLOR_MANAGER_V1_PRIMARIES_DCI_P3;
-	if (strcmp(name, "display_p3") == 0)
-		return WP_COLOR_MANAGER_V1_PRIMARIES_DISPLAY_P3;
-	if (strcmp(name, "adobe_rgb") == 0)
-		return WP_COLOR_MANAGER_V1_PRIMARIES_ADOBE_RGB;
+	for (const struct named_primaries *p = named_primaries_table;
+	     p->name; p++) {
+		if (strcmp(name, p->name) == 0)
+			return p->value;
+	}
 	return 0;
 }
 
@@ -367,6 +355,13 @@ build_description(int *out_fd)
 	const char *tf_env = getenv("WRENK_TF");
 	const char *luminances_env = getenv("WRENK_LUMINANCES");
 	const char *icc_env = getenv("WRENK_ICC");
+	struct wp_image_description_creator_icc_v1 *icc_creator;
+	struct wp_image_description_creator_params_v1 *param_creator;
+	struct wp_image_description_v1 *desc;
+	struct stat st;
+	int32_t custom_primaries[8];
+	uint32_t p, tf, min, max, ref;
+	int fd;
 
 	*out_fd = -1;
 
@@ -377,26 +372,28 @@ build_description(int *out_fd)
 				"wrenkshim: icc feature not supported\n");
 			return NULL;
 		}
-		int fd = open(icc_env, O_RDONLY | O_CLOEXEC);
+		fd = open(icc_env, O_RDONLY | O_CLOEXEC);
 		if (fd < 0) {
 			fprintf(stderr,
 				"wrenkshim: failed to open icc file: %s\n",
 				icc_env);
 			return NULL;
 		}
-		struct stat st;
 		if (fstat(fd, &st) < 0) {
 			fprintf(stderr,
 				"wrenkshim: failed to stat icc file\n");
 			close(fd);
 			return NULL;
 		}
-		struct wp_image_description_creator_icc_v1 *creator =
-			wp_color_manager_v1_create_icc_creator(shim_manager);
-		wp_image_description_creator_icc_v1_set_icc_file(creator,
+		if (st.st_size > UINT32_MAX) {
+			fprintf(stderr, "wrenkshim: icc file too large\n");
+			close(fd);
+			return NULL;
+		}
+		icc_creator = wp_color_manager_v1_create_icc_creator(shim_manager);
+		wp_image_description_creator_icc_v1_set_icc_file(icc_creator,
 			fd, 0, (uint32_t)st.st_size);
-		struct wp_image_description_v1 *desc;
-		desc = wp_image_description_creator_icc_v1_create(creator);
+		desc = wp_image_description_creator_icc_v1_create(icc_creator);
 		*out_fd = fd;
 		return desc;
 	}
@@ -414,7 +411,7 @@ build_description(int *out_fd)
 		return NULL;
 	}
 
-	struct wp_image_description_creator_params_v1 *creator =
+	param_creator =
 		wp_color_manager_v1_create_parametric_creator(shim_manager);
 
 	if (strncmp(primaries_env, "custom:", 7) == 0) {
@@ -422,79 +419,80 @@ build_description(int *out_fd)
 			    (1u << WP_COLOR_MANAGER_V1_FEATURE_SET_PRIMARIES))) {
 			fprintf(stderr,
 				"wrenkshim: custom primaries not supported\n");
-			wp_image_description_creator_params_v1_destroy(creator);
+			wp_image_description_creator_params_v1_destroy(param_creator);
 			return NULL;
 		}
-		int32_t p[8];
-		if (parse_custom_primaries(primaries_env + 7, p) != 0) {
+		if (parse_custom_primaries(primaries_env + 7, custom_primaries) != 0) {
 			fprintf(stderr,
 				"wrenkshim: bad custom primaries\n");
-			wp_image_description_creator_params_v1_destroy(creator);
+			wp_image_description_creator_params_v1_destroy(param_creator);
 			return NULL;
 		}
-		wp_image_description_creator_params_v1_set_primaries(creator,
-			p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+		wp_image_description_creator_params_v1_set_primaries(param_creator,
+			custom_primaries[0], custom_primaries[1],
+			custom_primaries[2], custom_primaries[3],
+			custom_primaries[4], custom_primaries[5],
+			custom_primaries[6], custom_primaries[7]);
 	} else {
-		uint32_t p = named_primaries_from_string(primaries_env);
+		p = named_primaries_from_string(primaries_env);
 		if (p == 0 || !(shim_primaries & (1u << p))) {
 			fprintf(stderr,
 				"wrenkshim: unsupported primaries '%s'\n",
 				primaries_env);
-			wp_image_description_creator_params_v1_destroy(creator);
+			wp_image_description_creator_params_v1_destroy(param_creator);
 			return NULL;
 		}
 		wp_image_description_creator_params_v1_set_primaries_named(
-			creator, p);
+			param_creator, p);
 	}
 
-	uint32_t tf = named_tf_from_string(tf_env);
+	tf = named_tf_from_string(tf_env);
 	if (tf == 0 || !(shim_tf & (1u << tf))) {
 		fprintf(stderr, "wrenkshim: unsupported tf '%s'\n", tf_env);
-		wp_image_description_creator_params_v1_destroy(creator);
+		wp_image_description_creator_params_v1_destroy(param_creator);
 		return NULL;
 	}
-	wp_image_description_creator_params_v1_set_tf_named(creator, tf);
+	wp_image_description_creator_params_v1_set_tf_named(param_creator, tf);
 
 	if (luminances_env) {
 		if (!(shim_features &
 			    (1u << WP_COLOR_MANAGER_V1_FEATURE_SET_LUMINANCES))) {
 			fprintf(stderr,
 				"wrenkshim: luminances not supported\n");
-			wp_image_description_creator_params_v1_destroy(creator);
+			wp_image_description_creator_params_v1_destroy(param_creator);
 			return NULL;
 		}
-		uint32_t min, max, ref;
 		if (parse_luminances(luminances_env, &min, &max, &ref) != 0) {
 			fprintf(stderr,
 				"wrenkshim: bad luminances\n");
-			wp_image_description_creator_params_v1_destroy(creator);
+			wp_image_description_creator_params_v1_destroy(param_creator);
 			return NULL;
 		}
-		wp_image_description_creator_params_v1_set_luminances(creator,
+		wp_image_description_creator_params_v1_set_luminances(param_creator,
 			min, max, ref);
 	}
 
-	struct wp_image_description_v1 *desc;
-	desc = wp_image_description_creator_params_v1_create(creator);
+	desc = wp_image_description_creator_params_v1_create(param_creator);
 	return desc;
 }
 
 static void
 attach_description(struct tracked_surface *ts)
 {
+	struct wp_image_description_v1 *desc;
+	struct desc_wait w = {0};
 	int fd = -1;
 
 	if (!shim_manager)
 		return;
 
-	struct wp_image_description_v1 *desc = build_description(&fd);
+	desc = build_description(&fd);
 	if (!desc) {
 		if (fd >= 0)
 			close(fd);
 		return;
 	}
 
-	struct desc_wait w = {0};
 	wp_image_description_v1_add_listener(desc, &desc_listener, &w);
 	if (!image_desc_wait(shim_display, &w, 1000)) {
 		if (w.failed) {

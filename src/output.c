@@ -6,6 +6,7 @@
 #include "output.h"
 #include "wlr-output-power-management-unstable-v1-client-protocol.h"
 
+/* wl_output events we have to bind but do not use. */
 static void
 output_handle_geometry(void *data, struct wl_output *wl_output, int32_t x,
 	int32_t y, int32_t physical_width, int32_t physical_height,
@@ -83,7 +84,6 @@ power_handle_mode(void *data, struct zwlr_output_power_v1 *power,
 	uint32_t mode)
 {
 	struct output *output = data;
-	(void)power;
 	output->power_mode = mode;
 }
 
@@ -103,7 +103,6 @@ power_handle_brightness(void *data, struct zwlr_output_power_v1 *power,
 	uint32_t value)
 {
 	struct output *output = data;
-	(void)power;
 	output->brightness = value;
 	output->has_brightness = 1;
 }

@@ -78,12 +78,9 @@ cmd_power(int argc, char **argv)
 		return 1;
 	}
 
-	app = app_new();
-	if (!app || app_connect(app) != 0) {
-		fprintf(stderr, "Error: failed to connect\n");
-		app_destroy(app);
+	app = app_connect_new();
+	if (!app)
 		return 1;
-	}
 	app_roundtrip(app);
 	app_roundtrip(app);
 
@@ -178,12 +175,9 @@ cmd_brightness(int argc, char **argv)
 		return 1;
 	}
 
-	app = app_new();
-	if (!app || app_connect(app) != 0) {
-		fprintf(stderr, "Error: failed to connect\n");
-		app_destroy(app);
+	app = app_connect_new();
+	if (!app)
 		return 1;
-	}
 	app_roundtrip(app);
 	app_roundtrip(app);
 
@@ -274,12 +268,9 @@ cmd_power_info(int argc, char **argv)
 	if (!output_arg || strcmp(output_arg, "*") == 0)
 		all = 1;
 
-	app = app_new();
-	if (!app || app_connect(app) != 0) {
-		fprintf(stderr, "Error: failed to connect\n");
-		app_destroy(app);
+	app = app_connect_new();
+	if (!app)
 		return 1;
-	}
 	app_roundtrip(app);
 	app_roundtrip(app);
 

@@ -14,7 +14,6 @@ color_manager_supported_intent(void *data,
 	struct wp_color_manager_v1 *manager, uint32_t render_intent)
 {
 	struct app *app = data;
-	(void)manager;
 	app->supported_intents |= 1u << render_intent;
 }
 
@@ -23,7 +22,6 @@ color_manager_supported_feature(void *data,
 	struct wp_color_manager_v1 *manager, uint32_t feature)
 {
 	struct app *app = data;
-	(void)manager;
 	app->supported_features |= 1u << feature;
 }
 
@@ -32,7 +30,6 @@ color_manager_supported_tf_named(void *data,
 	struct wp_color_manager_v1 *manager, uint32_t tf)
 {
 	struct app *app = data;
-	(void)manager;
 	app->supported_tf |= 1u << tf;
 }
 
@@ -41,7 +38,6 @@ color_manager_supported_primaries_named(void *data,
 	struct wp_color_manager_v1 *manager, uint32_t primaries)
 {
 	struct app *app = data;
-	(void)manager;
 	app->supported_primaries |= 1u << primaries;
 }
 
@@ -49,7 +45,6 @@ static void
 color_manager_done(void *data, struct wp_color_manager_v1 *manager)
 {
 	struct app *app = data;
-	(void)manager;
 	app->color_done = 1;
 }
 
@@ -91,7 +86,6 @@ registry_global_remove(void *data, struct wl_registry *registry, uint32_t name)
 	struct app *app = data;
 	struct output *output, *tmp;
 
-	(void)registry;
 	wl_list_for_each_safe(output, tmp, &app->outputs, link) {
 		if (output->global_name == name) {
 			output_destroy(output);
@@ -152,6 +146,18 @@ app_connect(struct app *app)
 	}
 	wl_registry_add_listener(app->registry, &registry_listener, app);
 	return 0;
+}
+
+struct app *
+app_connect_new(void)
+{
+	struct app *app = app_new();
+	if (!app || app_connect(app) != 0) {
+		fprintf(stderr, "Error: failed to connect\n");
+		app_destroy(app);
+		return NULL;
+	}
+	return app;
 }
 
 void

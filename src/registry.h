@@ -25,6 +25,7 @@ struct app {
 struct app *app_new(void);
 void app_destroy(struct app *app);
 int app_connect(struct app *app);
+struct app *app_connect_new(void);
 void app_roundtrip(struct app *app);
 
 #endif

@@ -5,6 +5,9 @@
 #include <stdint.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <errno.h>
+#include <poll.h>
+#include <time.h>
 #include <sys/stat.h>
 #include "color.h"
 #include "registry.h"
@@ -138,28 +141,133 @@ cause_name(uint32_t cause)
 	return "unknown";
 }
 
+struct desc_wait {
+	int ready;
+	int failed;
+	uint32_t cause;
+	char *msg;
+};
+
+static void
+desc_ready(void *data, struct wp_image_description_v1 *desc,
+	uint32_t identity)
+{
+	struct desc_wait *w = data;
+	w->ready = 1;
+}
+
+static void
+desc_ready2(void *data, struct wp_image_description_v1 *desc,
+	uint32_t identity_hi, uint32_t identity_lo)
+{
+	struct desc_wait *w = data;
+	w->ready = 1;
+}
+
+static void
+desc_failed(void *data, struct wp_image_description_v1 *desc,
+	uint32_t cause, const char *msg)
+{
+	struct desc_wait *w = data;
+	w->failed = 1;
+	w->cause = cause;
+	free(w->msg);
+	w->msg = msg ? strdup(msg) : NULL;
+}
+
+static const struct wp_image_description_v1_listener desc_listener = {
+	.failed = desc_failed,
+	.ready = desc_ready,
+	.ready2 = desc_ready2,
+};
+
+static int
+dispatch_once(struct app *app, int timeout_ms)
+{
+	int fd = wl_display_get_fd(app->display);
+	struct pollfd pfd = { fd, POLLIN, 0 };
+	int ret;
+
+	while (wl_display_prepare_read(app->display) != 0) {
+		if (wl_display_dispatch_pending(app->display) < 0)
+			return -1;
+	}
+	if (wl_display_flush(app->display) < 0) {
+		wl_display_cancel_read(app->display);
+		return -1;
+	}
+	do {
+		ret = poll(&pfd, 1, timeout_ms);
+	} while (ret < 0 && errno == EINTR);
+	if (ret < 0) {
+		wl_display_cancel_read(app->display);
+		return -1;
+	}
+	if (ret == 0) {
+		wl_display_cancel_read(app->display);
+		return 0;
+	}
+	if (wl_display_read_events(app->display) < 0)
+		return -1;
+	if (wl_display_dispatch_pending(app->display) < 0)
+		return -1;
+	return 1;
+}
+
+static int
+elapsed_ms(const struct timespec *start, const struct timespec *now)
+{
+	return (int)((now->tv_sec - start->tv_sec) * 1000 +
+		(now->tv_nsec - start->tv_nsec) / 1000000);
+}
+
+static int
+wait_for_event(struct app *app, int *ready, int *failed, int timeout_ms)
+{
+	struct timespec start, now;
+	int remaining = timeout_ms;
+	int ret;
+
+	clock_gettime(CLOCK_MONOTONIC, &start);
+	while (!*ready && !(failed && *failed)) {
+		ret = dispatch_once(app, remaining);
+		if (ret <= 0)
+			break;
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		remaining -= elapsed_ms(&start, &now);
+		if (remaining <= 0)
+			break;
+	}
+	return *ready && !(failed && *failed);
+}
+
+static void
+print_failed_desc(const char *where, struct desc_wait *w)
+{
+	fprintf(stderr, "Error: %s: image description failed: %s: %s\n",
+		where, cause_name(w->cause), w->msg ? w->msg : "");
+}
+
 struct icc_wait {
 	int done;
 	int has_icc;
 };
 
 static void
-icc_info_done(void *data, struct wp_image_description_info_v1 *info)
+icc_done(void *data, struct wp_image_description_info_v1 *info)
 {
 	struct icc_wait *w = data;
-	(void)info;
 	w->done = 1;
 }
 
 static void
-icc_info_icc_file(void *data, struct wp_image_description_info_v1 *info,
+icc_file(void *data, struct wp_image_description_info_v1 *info,
 	int32_t icc, uint32_t icc_size)
 {
 	struct icc_wait *w = data;
-	(void)info;
-	(void)icc_size;
 	char buf[8192];
 	ssize_t n;
+
 	while ((n = read(icc, buf, sizeof(buf))) > 0) {
 		if (write(STDOUT_FILENO, buf, (size_t)n) != n)
 			break;
@@ -169,81 +277,36 @@ icc_info_icc_file(void *data, struct wp_image_description_info_v1 *info,
 }
 
 static const struct wp_image_description_info_v1_listener icc_listener = {
-	.done = icc_info_done,
-	.icc_file = icc_info_icc_file,
+	.done = icc_done,
+	.icc_file = icc_file,
 };
 
-struct image_desc_query {
-	const char *output_name;
-	struct wp_image_description_v1 *desc;
-	int ready;
-	int failed;
-	uint32_t cause;
-	char *msg;
-	int info_done;
-};
-
-static void
-image_desc_ready(void *data, struct wp_image_description_v1 *desc,
-	uint32_t identity)
+static int
+wait_icc(struct app *app, struct icc_wait *w)
 {
-	struct image_desc_query *q = data;
-	(void)desc;
-	(void)identity;
-	q->ready = 1;
+	return wait_for_event(app, &w->done, NULL, 2000);
 }
-
-static void
-image_desc_ready2(void *data, struct wp_image_description_v1 *desc,
-	uint32_t identity_hi, uint32_t identity_lo)
-{
-	struct image_desc_query *q = data;
-	(void)desc;
-	(void)identity_hi;
-	(void)identity_lo;
-	q->ready = 1;
-}
-
-static void
-image_desc_failed(void *data, struct wp_image_description_v1 *desc,
-	uint32_t cause, const char *msg)
-{
-	struct image_desc_query *q = data;
-	(void)desc;
-	q->failed = 1;
-	q->cause = cause;
-	free(q->msg);
-	q->msg = msg ? strdup(msg) : NULL;
-}
-
-static const struct wp_image_description_v1_listener image_desc_listener = {
-	.failed = image_desc_failed,
-	.ready = image_desc_ready,
-	.ready2 = image_desc_ready2,
-};
 
 int
 cmd_icc(int argc, char **argv)
 {
 	struct app *app;
 	struct output *output;
-	struct image_desc_query q = {0};
 	struct wp_color_management_output_v1 *cm_output;
+	struct wp_image_description_v1 *desc;
 	struct wp_image_description_info_v1 *info;
-	struct icc_wait w = {0};
-	int spins;
+	struct desc_wait w = {0};
+	struct icc_wait icc_w = {0};
+	const char *name;
 
 	if (argc < 2) {
 		fprintf(stderr, "Error: usage: icc OUTPUT\n");
 		return 1;
 	}
 
-	app = app_new();
-	if (!app || app_connect(app) != 0) {
-		fprintf(stderr, "Error: failed to connect\n");
-		app_destroy(app);
+	app = app_connect_new();
+	if (!app)
 		return 1;
-	}
 	app_roundtrip(app);
 	app_roundtrip(app);
 
@@ -259,51 +322,35 @@ cmd_icc(int argc, char **argv)
 		app_destroy(app);
 		return 1;
 	}
+	name = output->name ? output->name : argv[1];
 
 	cm_output = wp_color_manager_v1_get_output(app->color_manager,
 		output->wl_output);
-	q.desc = wp_color_management_output_v1_get_image_description(cm_output);
-	q.output_name = output->name ? output->name : argv[1];
-	wp_image_description_v1_add_listener(q.desc, &image_desc_listener, &q);
+	desc = wp_color_management_output_v1_get_image_description(cm_output);
+	wp_image_description_v1_add_listener(desc, &desc_listener, &w);
 
-	spins = 0;
-	while (!q.ready && !q.failed && spins < 16) {
-		wl_display_roundtrip(app->display);
-		spins++;
-	}
-	if (q.failed) {
-		fprintf(stderr, "Error: %s: image description failed: %s: %s\n",
-			q.output_name, cause_name(q.cause),
-			q.msg ? q.msg : "");
-		free(q.msg);
-		wp_image_description_v1_destroy(q.desc);
+	if (!wait_for_event(app, &w.ready, &w.failed, 2000)) {
+		if (w.failed)
+			print_failed_desc(name, &w);
+		else
+			fprintf(stderr, "Error: %s: image description not ready\n",
+				name);
+		free(w.msg);
+		wp_image_description_v1_destroy(desc);
 		wp_color_management_output_v1_destroy(cm_output);
 		app_destroy(app);
 		return 1;
 	}
-	if (!q.ready) {
-		fprintf(stderr, "Error: %s: image description not ready\n",
-			q.output_name);
-		wp_image_description_v1_destroy(q.desc);
-		wp_color_management_output_v1_destroy(cm_output);
-		app_destroy(app);
-		return 1;
-	}
-	free(q.msg);
+	free(w.msg);
 
-	info = wp_image_description_v1_get_information(q.desc);
-	wp_image_description_info_v1_add_listener(info, &icc_listener, &w);
+	info = wp_image_description_v1_get_information(desc);
+	wp_image_description_info_v1_add_listener(info, &icc_listener, &icc_w);
+	wait_icc(app, &icc_w);
 
-	spins = 0;
-	while (!w.done && spins < 16) {
-		wl_display_roundtrip(app->display);
-		spins++;
-	}
-
-	wp_image_description_v1_destroy(q.desc);
+	wp_image_description_v1_destroy(desc);
 	wp_color_management_output_v1_destroy(cm_output);
 
-	if (!w.has_icc) {
+	if (!icc_w.has_icc) {
 		fprintf(stderr, "Error: %s: no ICC profile in image description\n",
 			argv[1]);
 		app_destroy(app);
@@ -321,15 +368,9 @@ cmd_features(int argc, char **argv)
 	uint32_t mask;
 	int i;
 
-	(void)argc;
-	(void)argv;
-
-	app = app_new();
-	if (!app || app_connect(app) != 0) {
-		fprintf(stderr, "Error: failed to connect\n");
-		app_destroy(app);
+	app = app_connect_new();
+	if (!app)
 		return 1;
-	}
 	app_roundtrip(app);
 	if (!app->color_manager) {
 		fprintf(stderr, "Error: color manager not available\n");
@@ -375,178 +416,162 @@ cmd_features(int argc, char **argv)
 	return 0;
 }
 
+struct info_ctx {
+	const char *output_name;
+	int done;
+};
+
 static void
-info_done(void *data, struct wp_image_description_info_v1 *info)
+info_done_cb(void *data, struct wp_image_description_info_v1 *info)
 {
-	struct image_desc_query *q = data;
-	(void)info;
-	q->info_done = 1;
+	struct info_ctx *ctx = data;
+	ctx->done = 1;
 }
 
 static void
-info_icc_file(void *data, struct wp_image_description_info_v1 *info,
+info_icc_file_cb(void *data, struct wp_image_description_info_v1 *info,
 	int32_t icc, uint32_t icc_size)
 {
-	struct image_desc_query *q = data;
-	(void)info;
-	printf("%s: icc_file fd=%d size=%u\n", q->output_name, icc, icc_size);
+	struct info_ctx *ctx = data;
+	printf("%s: icc_file fd=%d size=%u\n", ctx->output_name, icc, icc_size);
 	if (icc >= 0)
 		close(icc);
 }
 
 static void
-info_primaries(void *data, struct wp_image_description_info_v1 *info,
+info_primaries_cb(void *data, struct wp_image_description_info_v1 *info,
 	int32_t r_x, int32_t r_y, int32_t g_x, int32_t g_y,
 	int32_t b_x, int32_t b_y, int32_t w_x, int32_t w_y)
 {
-	struct image_desc_query *q = data;
-	(void)info;
+	struct info_ctx *ctx = data;
 	printf("%s: primaries r=(%.6f,%.6f) g=(%.6f,%.6f) b=(%.6f,%.6f) w=(%.6f,%.6f)\n",
-		q->output_name,
+		ctx->output_name,
 		r_x / 1e6, r_y / 1e6, g_x / 1e6, g_y / 1e6,
 		b_x / 1e6, b_y / 1e6, w_x / 1e6, w_y / 1e6);
 }
 
 static void
-info_primaries_named(void *data, struct wp_image_description_info_v1 *info,
-	uint32_t primaries)
+info_primaries_named_cb(void *data,
+	struct wp_image_description_info_v1 *info, uint32_t primaries)
 {
-	struct image_desc_query *q = data;
-	(void)info;
-	printf("%s: primaries_named %s\n", q->output_name,
+	struct info_ctx *ctx = data;
+	printf("%s: primaries_named %s\n", ctx->output_name,
 		primaries_name(primaries));
 }
 
 static void
-info_tf_power(void *data, struct wp_image_description_info_v1 *info,
+info_tf_power_cb(void *data, struct wp_image_description_info_v1 *info,
 	uint32_t eexp)
 {
-	struct image_desc_query *q = data;
-	(void)info;
-	printf("%s: tf_power %.4f\n", q->output_name, eexp / 10000.0);
+	struct info_ctx *ctx = data;
+	printf("%s: tf_power %.4f\n", ctx->output_name, eexp / 10000.0);
 }
 
 static void
-info_tf_named(void *data, struct wp_image_description_info_v1 *info,
+info_tf_named_cb(void *data, struct wp_image_description_info_v1 *info,
 	uint32_t tf)
 {
-	struct image_desc_query *q = data;
-	(void)info;
-	printf("%s: tf_named %s\n", q->output_name, tf_name(tf));
+	struct info_ctx *ctx = data;
+	printf("%s: tf_named %s\n", ctx->output_name, tf_name(tf));
 }
 
 static void
-info_luminances(void *data, struct wp_image_description_info_v1 *info,
+info_luminances_cb(void *data, struct wp_image_description_info_v1 *info,
 	uint32_t min_lum, uint32_t max_lum, uint32_t reference_lum)
 {
-	struct image_desc_query *q = data;
-	(void)info;
-	printf("%s: luminances min=%.4f max=%u ref=%u\n", q->output_name,
+	struct info_ctx *ctx = data;
+	printf("%s: luminances min=%.4f max=%u ref=%u\n", ctx->output_name,
 		min_lum / 10000.0, max_lum, reference_lum);
 }
 
 static void
-info_target_primaries(void *data, struct wp_image_description_info_v1 *info,
+info_target_primaries_cb(void *data,
+	struct wp_image_description_info_v1 *info,
 	int32_t r_x, int32_t r_y, int32_t g_x, int32_t g_y,
 	int32_t b_x, int32_t b_y, int32_t w_x, int32_t w_y)
 {
-	struct image_desc_query *q = data;
-	(void)info;
+	struct info_ctx *ctx = data;
 	printf("%s: target_primaries r=(%.6f,%.6f) g=(%.6f,%.6f) b=(%.6f,%.6f) w=(%.6f,%.6f)\n",
-		q->output_name,
+		ctx->output_name,
 		r_x / 1e6, r_y / 1e6, g_x / 1e6, g_y / 1e6,
 		b_x / 1e6, b_y / 1e6, w_x / 1e6, w_y / 1e6);
 }
 
 static void
-info_target_luminance(void *data, struct wp_image_description_info_v1 *info,
+info_target_luminance_cb(void *data,
+	struct wp_image_description_info_v1 *info,
 	uint32_t min_lum, uint32_t max_lum)
 {
-	struct image_desc_query *q = data;
-	(void)info;
-	printf("%s: target_luminance min=%.4f max=%u\n", q->output_name,
+	struct info_ctx *ctx = data;
+	printf("%s: target_luminance min=%.4f max=%u\n", ctx->output_name,
 		min_lum / 10000.0, max_lum);
 }
 
 static void
-info_target_max_cll(void *data, struct wp_image_description_info_v1 *info,
+info_target_max_cll_cb(void *data, struct wp_image_description_info_v1 *info,
 	uint32_t max_cll)
 {
-	struct image_desc_query *q = data;
-	(void)info;
-	printf("%s: target_max_cll %u\n", q->output_name, max_cll);
+	struct info_ctx *ctx = data;
+	printf("%s: target_max_cll %u\n", ctx->output_name, max_cll);
 }
 
 static void
-info_target_max_fall(void *data, struct wp_image_description_info_v1 *info,
+info_target_max_fall_cb(void *data, struct wp_image_description_info_v1 *info,
 	uint32_t max_fall)
 {
-	struct image_desc_query *q = data;
-	(void)info;
-	printf("%s: target_max_fall %u\n", q->output_name, max_fall);
+	struct info_ctx *ctx = data;
+	printf("%s: target_max_fall %u\n", ctx->output_name, max_fall);
 }
 
 static const struct wp_image_description_info_v1_listener info_listener = {
-	.done = info_done,
-	.icc_file = info_icc_file,
-	.primaries = info_primaries,
-	.primaries_named = info_primaries_named,
-	.tf_power = info_tf_power,
-	.tf_named = info_tf_named,
-	.luminances = info_luminances,
-	.target_primaries = info_target_primaries,
-	.target_luminance = info_target_luminance,
-	.target_max_cll = info_target_max_cll,
-	.target_max_fall = info_target_max_fall,
+	.done = info_done_cb,
+	.icc_file = info_icc_file_cb,
+	.primaries = info_primaries_cb,
+	.primaries_named = info_primaries_named_cb,
+	.tf_power = info_tf_power_cb,
+	.tf_named = info_tf_named_cb,
+	.luminances = info_luminances_cb,
+	.target_primaries = info_target_primaries_cb,
+	.target_luminance = info_target_luminance_cb,
+	.target_max_cll = info_target_max_cll_cb,
+	.target_max_fall = info_target_max_fall_cb,
 };
 
 static int
 query_output_image_description(struct app *app, struct output *output)
 {
 	struct wp_color_management_output_v1 *cm_output;
-	struct image_desc_query q = {0};
+	struct wp_image_description_v1 *desc;
+	struct wp_image_description_info_v1 *info;
+	struct desc_wait w = {0};
+	struct info_ctx ctx = {0};
 	const char *name = output->name ? output->name : "<unknown>";
 
 	cm_output = wp_color_manager_v1_get_output(app->color_manager,
 		output->wl_output);
 
-	q.output_name = name;
-	q.desc = wp_color_management_output_v1_get_image_description(cm_output);
-	wp_image_description_v1_add_listener(q.desc, &image_desc_listener, &q);
+	ctx.output_name = name;
+	desc = wp_color_management_output_v1_get_image_description(cm_output);
+	wp_image_description_v1_add_listener(desc, &desc_listener, &w);
 
-	int spins = 0;
-	while (!q.ready && !q.failed && spins < 16) {
-		wl_display_roundtrip(app->display);
-		spins++;
-	}
-
-	if (q.failed) {
-		fprintf(stderr, "Error: %s: image description failed: %s: %s\n",
-			name, cause_name(q.cause),
-			q.msg ? q.msg : "");
-		wp_image_description_v1_destroy(q.desc);
+	if (!wait_for_event(app, &w.ready, &w.failed, 2000)) {
+		if (w.failed)
+			print_failed_desc(name, &w);
+		else
+			fprintf(stderr, "Error: %s: image description not ready\n",
+				name);
+		free(w.msg);
+		wp_image_description_v1_destroy(desc);
 		wp_color_management_output_v1_destroy(cm_output);
 		return 1;
 	}
-	if (!q.ready) {
-		fprintf(stderr, "Error: %s: image description not ready\n", name);
-		wp_image_description_v1_destroy(q.desc);
-		wp_color_management_output_v1_destroy(cm_output);
-		return 1;
-	}
+	free(w.msg);
 
-	struct wp_image_description_info_v1 *info;
-	info = wp_image_description_v1_get_information(q.desc);
-	wp_image_description_info_v1_add_listener(info, &info_listener, &q);
+	info = wp_image_description_v1_get_information(desc);
+	wp_image_description_info_v1_add_listener(info, &info_listener, &ctx);
+	wait_for_event(app, &ctx.done, NULL, 2000);
 
-	spins = 0;
-	while (!q.info_done && spins < 16) {
-		wl_display_roundtrip(app->display);
-		spins++;
-	}
-
-	free(q.msg);
-	wp_image_description_v1_destroy(q.desc);
+	wp_image_description_v1_destroy(desc);
 	wp_color_management_output_v1_destroy(cm_output);
 	return 0;
 }
@@ -562,15 +587,12 @@ cmd_info(int argc, char **argv)
 
 	if (argc >= 2)
 		output_arg = argv[1];
-	if (output_arg && strcmp(output_arg, "*") == 0)
+	if (!output_arg || strcmp(output_arg, "*") == 0)
 		all = 1;
 
-	app = app_new();
-	if (!app || app_connect(app) != 0) {
-		fprintf(stderr, "Error: failed to connect\n");
-		app_destroy(app);
+	app = app_connect_new();
+	if (!app)
 		return 1;
-	}
 	app_roundtrip(app);
 	app_roundtrip(app);
 
@@ -580,83 +602,41 @@ cmd_info(int argc, char **argv)
 		return 1;
 	}
 
-	int found = 0;
-	wl_list_for_each(output, &app->outputs, link) {
-		if (!all && output_arg) {
-			if (!output->name || strcmp(output->name, output_arg) != 0)
-				continue;
+	if (!all) {
+		output = output_find_by_name(app, output_arg);
+		if (!output) {
+			fprintf(stderr, "Error: output '%s' not found\n", output_arg);
+			app_destroy(app);
+			return 1;
 		}
-		found = 1;
+		errors = query_output_image_description(app, output);
+		app_destroy(app);
+		return errors ? 1 : 0;
+	}
+
+	wl_list_for_each(output, &app->outputs, link) {
 		if (query_output_image_description(app, output) != 0)
 			errors = 1;
-	}
-	if (!found && output_arg) {
-		fprintf(stderr, "Error: output '%s' not found\n", output_arg);
-		app_destroy(app);
-		return 1;
 	}
 
 	app_destroy(app);
 	return errors ? 1 : 0;
 }
 
-struct test_desc {
-	int ready;
-	int failed;
-	uint32_t cause;
-	char *msg;
+struct info_wait {
+	int done;
 };
 
 static void
-test_desc_ready(void *data, struct wp_image_description_v1 *desc,
-	uint32_t identity)
+test_info_done(void *data, struct wp_image_description_info_v1 *info)
 {
-	struct test_desc *d = data;
-	(void)desc;
-	(void)identity;
-	d->ready = 1;
+	struct info_wait *w = data;
+	w->done = 1;
 }
 
-static void
-test_desc_ready2(void *data, struct wp_image_description_v1 *desc,
-	uint32_t identity_hi, uint32_t identity_lo)
-{
-	struct test_desc *d = data;
-	(void)desc;
-	(void)identity_hi;
-	(void)identity_lo;
-	d->ready = 1;
-}
-
-static void
-test_desc_failed(void *data, struct wp_image_description_v1 *desc,
-	uint32_t cause, const char *msg)
-{
-	struct test_desc *d = data;
-	(void)desc;
-	d->failed = 1;
-	d->cause = cause;
-	free(d->msg);
-	d->msg = msg ? strdup(msg) : NULL;
-}
-
-static const struct wp_image_description_v1_listener test_desc_listener = {
-	.failed = test_desc_failed,
-	.ready = test_desc_ready,
-	.ready2 = test_desc_ready2,
+static const struct wp_image_description_info_v1_listener info_listener_test = {
+	.done = test_info_done,
 };
-
-static int
-wait_test_desc(struct app *app, struct test_desc *d)
-{
-	int spins = 0;
-	while (!d->ready && !d->failed && spins < 16) {
-		if (wl_display_roundtrip(app->display) < 0)
-			break;
-		spins++;
-	}
-	return d->ready && !d->failed;
-}
 
 static void
 print_result(const char *name, int pass)
@@ -698,48 +678,33 @@ create_parametric_desc(struct app *app, int32_t *custom_primaries,
 }
 
 static int
-test_desc_ready_generic(struct app *app, struct wp_image_description_v1 *desc)
+desc_ready_generic(struct app *app, struct wp_image_description_v1 *desc)
 {
-	struct test_desc d = {0};
-	wp_image_description_v1_add_listener(desc, &test_desc_listener, &d);
-	int ok = wait_test_desc(app, &d);
-	free(d.msg);
+	struct desc_wait w = {0};
+	wp_image_description_v1_add_listener(desc, &desc_listener, &w);
+	int ok = wait_for_event(app, &w.ready, &w.failed, 2000);
+	free(w.msg);
 	return ok;
 }
-
-struct info_wait {
-	int done;
-};
-
-static void
-test_info_done(void *data, struct wp_image_description_info_v1 *info)
-{
-	struct info_wait *w = data;
-	(void)info;
-	w->done = 1;
-}
-
-static const struct wp_image_description_info_v1_listener info_listener_test = {
-	.done = test_info_done,
-};
 
 static int
 test_output_info(struct app *app)
 {
 	struct output *output;
 	int ok = 1;
+
 	wl_list_for_each(output, &app->outputs, link) {
 		struct wp_color_management_output_v1 *cm_output;
 		struct wp_image_description_v1 *desc;
-		struct test_desc d = {0};
+		struct desc_wait d = {0};
 		struct wp_image_description_info_v1 *info;
 		struct info_wait w = {0};
 
 		cm_output = wp_color_manager_v1_get_output(app->color_manager,
 			output->wl_output);
 		desc = wp_color_management_output_v1_get_image_description(cm_output);
-		wp_image_description_v1_add_listener(desc, &test_desc_listener, &d);
-		if (!wait_test_desc(app, &d) || d.failed) {
+		wp_image_description_v1_add_listener(desc, &desc_listener, &d);
+		if (!wait_for_event(app, &d.ready, &d.failed, 2000) || d.failed) {
 			print_result("output info ready", 0);
 			ok = 0;
 			free(d.msg);
@@ -748,9 +713,11 @@ test_output_info(struct app *app)
 			continue;
 		}
 		free(d.msg);
+
 		info = wp_image_description_v1_get_information(desc);
-		wp_image_description_info_v1_add_listener(info, &info_listener_test, &w);
-		wl_display_roundtrip(app->display);
+		wp_image_description_info_v1_add_listener(info, &info_listener_test,
+			&w);
+		wait_for_event(app, &w.done, NULL, 2000);
 		print_result("output info done", w.done);
 		if (!w.done)
 			ok = 0;
@@ -764,16 +731,19 @@ static int
 test_named_primaries(struct app *app)
 {
 	int ok = 1;
+
 	for (int i = 1; i < 32; i++) {
 		uint32_t mask = 1u << i;
+		struct wp_image_description_v1 *desc;
+		char name[64];
+		int pass;
+
 		if (!(app->supported_primaries & mask))
 			continue;
-		struct wp_image_description_v1 *desc = create_parametric_desc(
-			app, NULL, i,
+		desc = create_parametric_desc(app, NULL, i,
 			WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22, 0, 0, 0, 0);
-		char name[64];
 		snprintf(name, sizeof(name), "named primaries %s", primaries_name(i));
-		int pass = test_desc_ready_generic(app, desc);
+		pass = desc_ready_generic(app, desc);
 		print_result(name, pass);
 		if (!pass)
 			ok = 0;
@@ -786,16 +756,19 @@ static int
 test_named_tf(struct app *app)
 {
 	int ok = 1;
+
 	for (int i = 1; i < 32; i++) {
 		uint32_t mask = 1u << i;
+		struct wp_image_description_v1 *desc;
+		char name[64];
+		int pass;
+
 		if (!(app->supported_tf & mask))
 			continue;
-		struct wp_image_description_v1 *desc = create_parametric_desc(
-			app, NULL,
+		desc = create_parametric_desc(app, NULL,
 			WP_COLOR_MANAGER_V1_PRIMARIES_SRGB, i, 0, 0, 0, 0);
-		char name[64];
 		snprintf(name, sizeof(name), "named tf %s", tf_name(i));
-		int pass = test_desc_ready_generic(app, desc);
+		pass = desc_ready_generic(app, desc);
 		print_result(name, pass);
 		if (!pass)
 			ok = 0;
@@ -807,6 +780,21 @@ test_named_tf(struct app *app)
 static int
 test_custom_primaries(struct app *app)
 {
+	int32_t d65[8] = {
+		640000, 330000,
+		300000, 600000,
+		150000, 60000,
+		312700, 329000,
+	};
+	int32_t illum_a[8] = {
+		640000, 330000,
+		300000, 600000,
+		150000, 60000,
+		447570, 407450,
+	};
+	struct wp_image_description_v1 *desc;
+	int pass, pass2;
+
 	if (!(app->supported_features &
 		    (1u << WP_COLOR_MANAGER_V1_FEATURE_SET_PRIMARIES))) {
 		print_result("custom primaries D65", -1);
@@ -814,28 +802,15 @@ test_custom_primaries(struct app *app)
 		return 1;
 	}
 
-	int32_t d65[8] = {
-		640000, 330000,
-		300000, 600000,
-		150000, 60000,
-		312700, 329000,
-	};
-	struct wp_image_description_v1 *desc = create_parametric_desc(
-		app, d65, 0,
+	desc = create_parametric_desc(app, d65, 0,
 		WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22, 0, 0, 0, 0);
-	int pass = test_desc_ready_generic(app, desc);
+	pass = desc_ready_generic(app, desc);
 	print_result("custom primaries D65", pass);
 	wp_image_description_v1_destroy(desc);
 
-	int32_t illum_a[8] = {
-		640000, 330000,
-		300000, 600000,
-		150000, 60000,
-		447570, 407450,
-	};
 	desc = create_parametric_desc(app, illum_a, 0,
 		WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22, 0, 0, 0, 0);
-	int pass2 = test_desc_ready_generic(app, desc);
+	pass2 = desc_ready_generic(app, desc);
 	print_result("custom primaries Illuminant A", pass2);
 	wp_image_description_v1_destroy(desc);
 
@@ -845,16 +820,19 @@ test_custom_primaries(struct app *app)
 static int
 test_luminances(struct app *app)
 {
+	struct wp_image_description_v1 *desc;
+	int pass;
+
 	if (!(app->supported_features &
 		    (1u << WP_COLOR_MANAGER_V1_FEATURE_SET_LUMINANCES))) {
 		print_result("valid luminances", -1);
 		return 1;
 	}
-	struct wp_image_description_v1 *desc = create_parametric_desc(
+	desc = create_parametric_desc(
 		app, NULL, WP_COLOR_MANAGER_V1_PRIMARIES_SRGB,
 		WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22, 1,
 		2000, 80, 80);
-	int pass = test_desc_ready_generic(app, desc);
+	pass = desc_ready_generic(app, desc);
 	print_result("valid luminances", pass);
 	wp_image_description_v1_destroy(desc);
 	return pass;
@@ -863,31 +841,33 @@ test_luminances(struct app *app)
 static int
 test_mastering(struct app *app)
 {
-	if (!(app->supported_features &
-		    (1u << WP_COLOR_MANAGER_V1_FEATURE_SET_MASTERING_DISPLAY_PRIMARIES))) {
-		print_result("mastering display primaries", -1);
-		return 1;
-	}
 	struct wp_image_description_creator_params_v1 *creator;
-	creator = wp_color_manager_v1_create_parametric_creator(app->color_manager);
-	wp_image_description_creator_params_v1_set_primaries_named(creator,
-		WP_COLOR_MANAGER_V1_PRIMARIES_BT2020);
-	wp_image_description_creator_params_v1_set_tf_named(creator,
-		WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_ST2084_PQ);
 	int32_t mastering[8] = {
 		340000, 160000,
 		132500, 345000,
 		75000, 3000,
 		312700, 329000,
 	};
+	struct wp_image_description_v1 *desc;
+	int pass;
+
+	if (!(app->supported_features &
+		    (1u << WP_COLOR_MANAGER_V1_FEATURE_SET_MASTERING_DISPLAY_PRIMARIES))) {
+		print_result("mastering display primaries", -1);
+		return 1;
+	}
+	creator = wp_color_manager_v1_create_parametric_creator(app->color_manager);
+	wp_image_description_creator_params_v1_set_primaries_named(creator,
+		WP_COLOR_MANAGER_V1_PRIMARIES_BT2020);
+	wp_image_description_creator_params_v1_set_tf_named(creator,
+		WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_ST2084_PQ);
 	wp_image_description_creator_params_v1_set_mastering_display_primaries(
 		creator, mastering[0], mastering[1], mastering[2], mastering[3],
 		mastering[4], mastering[5], mastering[6], mastering[7]);
 	wp_image_description_creator_params_v1_set_mastering_luminance(
 		creator, 5, 1000);
-	struct wp_image_description_v1 *desc;
 	desc = wp_image_description_creator_params_v1_create(creator);
-	int pass = test_desc_ready_generic(app, desc);
+	pass = desc_ready_generic(app, desc);
 	print_result("mastering display primaries", pass);
 	wp_image_description_v1_destroy(desc);
 	return pass;
@@ -897,6 +877,9 @@ static int
 test_cll_fall(struct app *app)
 {
 	struct wp_image_description_creator_params_v1 *creator;
+	struct wp_image_description_v1 *desc;
+	int pass;
+
 	creator = wp_color_manager_v1_create_parametric_creator(app->color_manager);
 	wp_image_description_creator_params_v1_set_primaries_named(creator,
 		WP_COLOR_MANAGER_V1_PRIMARIES_BT2020);
@@ -904,9 +887,8 @@ test_cll_fall(struct app *app)
 		WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_ST2084_PQ);
 	wp_image_description_creator_params_v1_set_max_cll(creator, 1000);
 	wp_image_description_creator_params_v1_set_max_fall(creator, 500);
-	struct wp_image_description_v1 *desc;
 	desc = wp_image_description_creator_params_v1_create(creator);
-	int pass = test_desc_ready_generic(app, desc);
+	pass = desc_ready_generic(app, desc);
 	print_result("valid max_cll/max_fall", pass);
 	wp_image_description_v1_destroy(desc);
 	return pass;
@@ -915,19 +897,22 @@ test_cll_fall(struct app *app)
 static int
 test_surface_feedback(struct app *app)
 {
+	struct wl_surface *surface;
+	struct wp_color_management_surface_feedback_v1 *feedback;
+	struct wp_image_description_v1 *desc;
+	struct desc_wait d = {0};
+	int pass;
+
 	if (!app->compositor) {
 		print_result("surface feedback", 0);
 		return 0;
 	}
-	struct wl_surface *surface = wl_compositor_create_surface(app->compositor);
-	struct wp_color_management_surface_feedback_v1 *feedback;
+	surface = wl_compositor_create_surface(app->compositor);
 	feedback = wp_color_manager_v1_get_surface_feedback(app->color_manager,
 		surface);
-	struct wp_image_description_v1 *desc;
 	desc = wp_color_management_surface_feedback_v1_get_preferred(feedback);
-	struct test_desc d = {0};
-	wp_image_description_v1_add_listener(desc, &test_desc_listener, &d);
-	int pass = wait_test_desc(app, &d) && !d.failed;
+	wp_image_description_v1_add_listener(desc, &desc_listener, &d);
+	pass = wait_for_event(app, &d.ready, &d.failed, 2000);
 	print_result("surface feedback preferred", pass);
 	free(d.msg);
 	wp_image_description_v1_destroy(desc);
@@ -939,35 +924,38 @@ test_surface_feedback(struct app *app)
 static int
 test_icc(struct app *app)
 {
+	const char *path = getenv("WRENK_TEST_ICC");
+	struct stat st;
+	int fd;
+	struct wp_image_description_creator_icc_v1 *creator;
+	struct wp_image_description_v1 *desc;
+	int pass;
+
 	if (!(app->supported_features &
 		    (1u << WP_COLOR_MANAGER_V1_FEATURE_ICC_V2_V4))) {
 		print_result("icc description", -1);
 		return 1;
 	}
-	const char *path = getenv("WRENK_TEST_ICC");
 	if (!path) {
 		print_result("icc description", -1);
 		return 1;
 	}
-	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	fd = open(path, O_RDONLY | O_CLOEXEC);
 	if (fd < 0) {
 		print_result("icc description", 0);
 		return 0;
 	}
-	struct stat st;
 	if (fstat(fd, &st) < 0) {
 		close(fd);
 		print_result("icc description", 0);
 		return 0;
 	}
-	struct wp_image_description_creator_icc_v1 *creator;
 	creator = wp_color_manager_v1_create_icc_creator(app->color_manager);
 	wp_image_description_creator_icc_v1_set_icc_file(creator, fd, 0,
 		(uint32_t)st.st_size);
-	struct wp_image_description_v1 *desc;
 	desc = wp_image_description_creator_icc_v1_create(creator);
 	close(fd);
-	int pass = test_desc_ready_generic(app, desc);
+	pass = desc_ready_generic(app, desc);
 	print_result("icc description", pass);
 	wp_image_description_v1_destroy(desc);
 	return pass;
@@ -990,10 +978,16 @@ connect_test_app(void)
 	return app;
 }
 
+/* Fresh connection per test: a protocol error kills the connection. */
 static int
 test_invalid_luminance(void)
 {
 	struct app *app = connect_test_app();
+	struct wp_image_description_v1 *desc;
+	struct desc_wait d = {0};
+	uint32_t err;
+	int pass;
+
 	if (!app)
 		return 0;
 	if (!(app->supported_features &
@@ -1002,15 +996,14 @@ test_invalid_luminance(void)
 		app_destroy(app);
 		return 1;
 	}
-	struct wp_image_description_v1 *desc = create_parametric_desc(
+	desc = create_parametric_desc(
 		app, NULL, WP_COLOR_MANAGER_V1_PRIMARIES_SRGB,
 		WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22, 1,
 		2000, 80, 0);
-	struct test_desc d = {0};
-	wp_image_description_v1_add_listener(desc, &test_desc_listener, &d);
-	(void)wait_test_desc(app, &d);
-	uint32_t err = wl_display_get_protocol_error(app->display, NULL, NULL);
-	int pass = err != 0;
+	wp_image_description_v1_add_listener(desc, &desc_listener, &d);
+	wait_for_event(app, &d.ready, &d.failed, 2000);
+	err = wl_display_get_protocol_error(app->display, NULL, NULL);
+	pass = err != 0;
 	print_result("invalid luminance ref<=min", pass);
 	free(d.msg);
 	wp_image_description_v1_destroy(desc);
@@ -1022,9 +1015,14 @@ static int
 test_invalid_cll_fall(void)
 {
 	struct app *app = connect_test_app();
+	struct wp_image_description_creator_params_v1 *creator;
+	struct wp_image_description_v1 *desc;
+	struct desc_wait d = {0};
+	uint32_t err;
+	int pass;
+
 	if (!app)
 		return 0;
-	struct wp_image_description_creator_params_v1 *creator;
 	creator = wp_color_manager_v1_create_parametric_creator(app->color_manager);
 	wp_image_description_creator_params_v1_set_primaries_named(creator,
 		WP_COLOR_MANAGER_V1_PRIMARIES_BT2020);
@@ -1032,13 +1030,11 @@ test_invalid_cll_fall(void)
 		WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_ST2084_PQ);
 	wp_image_description_creator_params_v1_set_max_cll(creator, 500);
 	wp_image_description_creator_params_v1_set_max_fall(creator, 1000);
-	struct wp_image_description_v1 *desc;
 	desc = wp_image_description_creator_params_v1_create(creator);
-	struct test_desc d = {0};
-	wp_image_description_v1_add_listener(desc, &test_desc_listener, &d);
-	(void)wait_test_desc(app, &d);
-	uint32_t err = wl_display_get_protocol_error(app->display, NULL, NULL);
-	int pass = err != 0;
+	wp_image_description_v1_add_listener(desc, &desc_listener, &d);
+	wait_for_event(app, &d.ready, &d.failed, 2000);
+	err = wl_display_get_protocol_error(app->display, NULL, NULL);
+	pass = err != 0;
 	print_result("invalid max_cll<max_fall", pass);
 	free(d.msg);
 	wp_image_description_v1_destroy(desc);
@@ -1052,15 +1048,9 @@ cmd_test(int argc, char **argv)
 	struct app *app;
 	int all_ok = 1;
 
-	(void)argc;
-	(void)argv;
-
-	app = app_new();
-	if (!app || app_connect(app) != 0) {
-		fprintf(stderr, "Error: failed to connect\n");
-		app_destroy(app);
+	app = app_connect_new();
+	if (!app)
 		return 1;
-	}
 	app_roundtrip(app);
 	app_roundtrip(app);
 
