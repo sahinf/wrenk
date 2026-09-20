@@ -5,6 +5,10 @@ _wrenk_outputs() {
 	echo '*'
 }
 
+_wrenk_complete() {
+	mapfile -t COMPREPLY < <(compgen -W "$1" -- "$cur")
+}
+
 _wrenk() {
 	local cur prev words cword
 	_init_completion || return
@@ -24,7 +28,7 @@ _wrenk() {
 		if [[ "$cur" == -* ]]; then
 			COMPREPLY=()
 		else
-			mapfile -t COMPREPLY < <(compgen -W "${cmds[*]}" -- "$cur")
+			_wrenk_complete "${cmds[*]}"
 		fi
 		return
 	fi
@@ -32,31 +36,29 @@ _wrenk() {
 	case "$cmd" in
 		power)
 			case "$cword" in
-				2) mapfile -t COMPREPLY < <(compgen -W "on off toggle" -- "$cur") ;;
-				3) mapfile -t COMPREPLY < <(compgen -W "$(_wrenk_outputs)" -- "$cur") ;;
+				2) _wrenk_complete "on off toggle" ;;
+				3) _wrenk_complete "$(_wrenk_outputs)" ;;
 			esac
 			;;
 		brightness)
 			case "$cword" in
-				2) mapfile -t COMPREPLY < <(compgen -W "$(_wrenk_outputs)" -- "$cur") ;;
+				2) _wrenk_complete "$(_wrenk_outputs)" ;;
 			esac
 			;;
 		power-info|info|icc)
 			case "$cword" in
-				2) mapfile -t COMPREPLY < <(compgen -W "$(_wrenk_outputs)" -- "$cur") ;;
+				2) _wrenk_complete "$(_wrenk_outputs)" ;;
 			esac
 			;;
 		run)
-			local -a run_flags=(
-				--primaries --tf --luminances --icc --help
-			)
+			local -a run_flags=(--primaries --tf --luminances --icc --help)
 			case "$prev" in
 				--primaries)
-					mapfile -t COMPREPLY < <(compgen -W "srgb bt2020 display_p3 adobe_rgb" -- "$cur")
+					_wrenk_complete "srgb bt2020 display_p3 adobe_rgb"
 					return
 					;;
 				--tf)
-					mapfile -t COMPREPLY < <(compgen -W "bt1886 gamma22 gamma28 st240 ext_linear log_100 log_316 xvycc srgb ext_srgb st2084_pq st428 hlg compound_power_2_4" -- "$cur")
+					_wrenk_complete "bt1886 gamma22 gamma28 st240 ext_linear log_100 log_316 xvycc srgb ext_srgb st2084_pq st428 hlg compound_power_2_4"
 					return
 					;;
 				--icc)
@@ -65,7 +67,7 @@ _wrenk() {
 					;;
 			esac
 			if [[ "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "${run_flags[*]}" -- "$cur")
+				_wrenk_complete "${run_flags[*]}"
 			fi
 			;;
 	esac
