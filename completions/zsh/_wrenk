@@ -22,6 +22,7 @@ _wrenk_cmds() {
 		'icc:dump ICC profile for an output'
 		'run:launch a command with the color shim'
 		'test:run color conformance tests'
+		'help:show this help'
 	)
 	_describe -t commands 'wrenk command' cmds
 }

@@ -20,6 +20,7 @@ complete -c wrenk -n '__fish_use_subcommand' -a 'features' -d 'list supported co
 complete -c wrenk -n '__fish_use_subcommand' -a 'icc' -d 'dump ICC profile for an output'
 complete -c wrenk -n '__fish_use_subcommand' -a 'run' -d 'launch a command with the color shim'
 complete -c wrenk -n '__fish_use_subcommand' -a 'test' -d 'run color conformance tests'
+complete -c wrenk -n '__fish_use_subcommand' -a 'help' -d 'show this help'
 
 complete -c wrenk -n '__fish_seen_subcommand_from power' -a 'on off toggle'
 complete -c wrenk -n '__fish_seen_subcommand_from power' -n '__fish_is_nth_token 3' -a '(__wrenk_outputs)'

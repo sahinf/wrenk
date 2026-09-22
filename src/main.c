@@ -9,7 +9,17 @@
 static void
 usage(void)
 {
-	printf("usage: wrenk <cmd> [args...]\n");
+	printf("usage: wrenk <cmd> [args...]\n"
+		"\n"
+		"  power on|off|toggle [OUTPUT|*]  set output power\n"
+		"  brightness OUTPUT VALUE         set brightness in percent\n"
+		"  power-info [OUTPUT|*]           show power and brightness state\n"
+		"  features                        list what the compositor supports\n"
+		"  info [OUTPUT|*]                 show output color descriptions\n"
+		"  icc OUTPUT                      write the output profile to stdout\n"
+		"  run [DESC] -- CMD               launch CMD with tagged surfaces\n"
+		"  test                            run the conformance battery\n"
+		"  help                            show this help\n");
 }
 
 int
@@ -18,6 +28,12 @@ main(int argc, char **argv)
 	if (argc < 2) {
 		usage();
 		return 1;
+	}
+	if (strcmp(argv[1], "help") == 0 ||
+	    strcmp(argv[1], "-h") == 0 ||
+	    strcmp(argv[1], "--help") == 0) {
+		usage();
+		return 0;
 	}
 	if (strcmp(argv[1], "power") == 0)
 		return cmd_power(argc - 1, argv + 1);

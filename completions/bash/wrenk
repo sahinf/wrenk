@@ -13,7 +13,7 @@ _wrenk() {
 	local cur prev words cword
 	_init_completion || return
 
-	local -a cmds=(power brightness power-info info features icc run test)
+	local -a cmds=(power brightness power-info info features icc run test help)
 	local cmd=""
 	local i
 
