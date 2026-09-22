@@ -422,14 +422,14 @@ struct info_ctx {
 };
 
 static void
-info_done_cb(void *data, struct wp_image_description_info_v1 *info)
+info_done(void *data, struct wp_image_description_info_v1 *info)
 {
 	struct info_ctx *ctx = data;
 	ctx->done = 1;
 }
 
 static void
-info_icc_file_cb(void *data, struct wp_image_description_info_v1 *info,
+info_icc_file(void *data, struct wp_image_description_info_v1 *info,
 	int32_t icc, uint32_t icc_size)
 {
 	struct info_ctx *ctx = data;
@@ -439,7 +439,7 @@ info_icc_file_cb(void *data, struct wp_image_description_info_v1 *info,
 }
 
 static void
-info_primaries_cb(void *data, struct wp_image_description_info_v1 *info,
+info_primaries(void *data, struct wp_image_description_info_v1 *info,
 	int32_t r_x, int32_t r_y, int32_t g_x, int32_t g_y,
 	int32_t b_x, int32_t b_y, int32_t w_x, int32_t w_y)
 {
@@ -451,7 +451,7 @@ info_primaries_cb(void *data, struct wp_image_description_info_v1 *info,
 }
 
 static void
-info_primaries_named_cb(void *data,
+info_primaries_named(void *data,
 	struct wp_image_description_info_v1 *info, uint32_t primaries)
 {
 	struct info_ctx *ctx = data;
@@ -460,7 +460,7 @@ info_primaries_named_cb(void *data,
 }
 
 static void
-info_tf_power_cb(void *data, struct wp_image_description_info_v1 *info,
+info_tf_power(void *data, struct wp_image_description_info_v1 *info,
 	uint32_t eexp)
 {
 	struct info_ctx *ctx = data;
@@ -468,7 +468,7 @@ info_tf_power_cb(void *data, struct wp_image_description_info_v1 *info,
 }
 
 static void
-info_tf_named_cb(void *data, struct wp_image_description_info_v1 *info,
+info_tf_named(void *data, struct wp_image_description_info_v1 *info,
 	uint32_t tf)
 {
 	struct info_ctx *ctx = data;
@@ -476,7 +476,7 @@ info_tf_named_cb(void *data, struct wp_image_description_info_v1 *info,
 }
 
 static void
-info_luminances_cb(void *data, struct wp_image_description_info_v1 *info,
+info_luminances(void *data, struct wp_image_description_info_v1 *info,
 	uint32_t min_lum, uint32_t max_lum, uint32_t reference_lum)
 {
 	struct info_ctx *ctx = data;
@@ -485,7 +485,7 @@ info_luminances_cb(void *data, struct wp_image_description_info_v1 *info,
 }
 
 static void
-info_target_primaries_cb(void *data,
+info_target_primaries(void *data,
 	struct wp_image_description_info_v1 *info,
 	int32_t r_x, int32_t r_y, int32_t g_x, int32_t g_y,
 	int32_t b_x, int32_t b_y, int32_t w_x, int32_t w_y)
@@ -498,7 +498,7 @@ info_target_primaries_cb(void *data,
 }
 
 static void
-info_target_luminance_cb(void *data,
+info_target_luminance(void *data,
 	struct wp_image_description_info_v1 *info,
 	uint32_t min_lum, uint32_t max_lum)
 {
@@ -508,7 +508,7 @@ info_target_luminance_cb(void *data,
 }
 
 static void
-info_target_max_cll_cb(void *data, struct wp_image_description_info_v1 *info,
+info_target_max_cll(void *data, struct wp_image_description_info_v1 *info,
 	uint32_t max_cll)
 {
 	struct info_ctx *ctx = data;
@@ -516,7 +516,7 @@ info_target_max_cll_cb(void *data, struct wp_image_description_info_v1 *info,
 }
 
 static void
-info_target_max_fall_cb(void *data, struct wp_image_description_info_v1 *info,
+info_target_max_fall(void *data, struct wp_image_description_info_v1 *info,
 	uint32_t max_fall)
 {
 	struct info_ctx *ctx = data;
@@ -524,17 +524,17 @@ info_target_max_fall_cb(void *data, struct wp_image_description_info_v1 *info,
 }
 
 static const struct wp_image_description_info_v1_listener info_listener = {
-	.done = info_done_cb,
-	.icc_file = info_icc_file_cb,
-	.primaries = info_primaries_cb,
-	.primaries_named = info_primaries_named_cb,
-	.tf_power = info_tf_power_cb,
-	.tf_named = info_tf_named_cb,
-	.luminances = info_luminances_cb,
-	.target_primaries = info_target_primaries_cb,
-	.target_luminance = info_target_luminance_cb,
-	.target_max_cll = info_target_max_cll_cb,
-	.target_max_fall = info_target_max_fall_cb,
+	.done = info_done,
+	.icc_file = info_icc_file,
+	.primaries = info_primaries,
+	.primaries_named = info_primaries_named,
+	.tf_power = info_tf_power,
+	.tf_named = info_tf_named,
+	.luminances = info_luminances,
+	.target_primaries = info_target_primaries,
+	.target_luminance = info_target_luminance,
+	.target_max_cll = info_target_max_cll,
+	.target_max_fall = info_target_max_fall,
 };
 
 static int
@@ -678,13 +678,25 @@ create_parametric_desc(struct app *app, int32_t *custom_primaries,
 }
 
 static int
-desc_ready_generic(struct app *app, struct wp_image_description_v1 *desc)
+desc_wait_ready(struct app *app, struct wp_image_description_v1 *desc)
 {
 	struct desc_wait w = {0};
+	int ok;
+
 	wp_image_description_v1_add_listener(desc, &desc_listener, &w);
-	int ok = wait_for_event(app, &w.ready, &w.failed, 2000);
+	ok = wait_for_event(app, &w.ready, &w.failed, 2000);
 	free(w.msg);
 	return ok;
+}
+
+static int
+test_desc(struct app *app, const char *name,
+	struct wp_image_description_v1 *desc)
+{
+	int pass = desc_wait_ready(app, desc);
+	print_result(name, pass);
+	wp_image_description_v1_destroy(desc);
+	return pass;
 }
 
 static int
@@ -730,24 +742,21 @@ test_output_info(struct app *app)
 static int
 test_named_primaries(struct app *app)
 {
+	struct wp_image_description_v1 *desc;
+	char name[64];
 	int ok = 1;
+	int i;
 
-	for (int i = 1; i < 32; i++) {
+	for (i = 1; i < 32; i++) {
 		uint32_t mask = 1u << i;
-		struct wp_image_description_v1 *desc;
-		char name[64];
-		int pass;
 
 		if (!(app->supported_primaries & mask))
 			continue;
 		desc = create_parametric_desc(app, NULL, i,
 			WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22, 0, 0, 0, 0);
 		snprintf(name, sizeof(name), "named primaries %s", primaries_name(i));
-		pass = desc_ready_generic(app, desc);
-		print_result(name, pass);
-		if (!pass)
+		if (!test_desc(app, name, desc))
 			ok = 0;
-		wp_image_description_v1_destroy(desc);
 	}
 	return ok;
 }
@@ -755,24 +764,21 @@ test_named_primaries(struct app *app)
 static int
 test_named_tf(struct app *app)
 {
+	struct wp_image_description_v1 *desc;
+	char name[64];
 	int ok = 1;
+	int i;
 
-	for (int i = 1; i < 32; i++) {
+	for (i = 1; i < 32; i++) {
 		uint32_t mask = 1u << i;
-		struct wp_image_description_v1 *desc;
-		char name[64];
-		int pass;
 
 		if (!(app->supported_tf & mask))
 			continue;
 		desc = create_parametric_desc(app, NULL,
 			WP_COLOR_MANAGER_V1_PRIMARIES_SRGB, i, 0, 0, 0, 0);
 		snprintf(name, sizeof(name), "named tf %s", tf_name(i));
-		pass = desc_ready_generic(app, desc);
-		print_result(name, pass);
-		if (!pass)
+		if (!test_desc(app, name, desc))
 			ok = 0;
-		wp_image_description_v1_destroy(desc);
 	}
 	return ok;
 }
@@ -804,15 +810,11 @@ test_custom_primaries(struct app *app)
 
 	desc = create_parametric_desc(app, d65, 0,
 		WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22, 0, 0, 0, 0);
-	pass = desc_ready_generic(app, desc);
-	print_result("custom primaries D65", pass);
-	wp_image_description_v1_destroy(desc);
+	pass = test_desc(app, "custom primaries D65", desc);
 
 	desc = create_parametric_desc(app, illum_a, 0,
 		WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22, 0, 0, 0, 0);
-	pass2 = desc_ready_generic(app, desc);
-	print_result("custom primaries Illuminant A", pass2);
-	wp_image_description_v1_destroy(desc);
+	pass2 = test_desc(app, "custom primaries Illuminant A", desc);
 
 	return pass && pass2;
 }
@@ -821,7 +823,6 @@ static int
 test_luminances(struct app *app)
 {
 	struct wp_image_description_v1 *desc;
-	int pass;
 
 	if (!(app->supported_features &
 		    (1u << WP_COLOR_MANAGER_V1_FEATURE_SET_LUMINANCES))) {
@@ -832,10 +833,7 @@ test_luminances(struct app *app)
 		app, NULL, WP_COLOR_MANAGER_V1_PRIMARIES_SRGB,
 		WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22, 1,
 		2000, 80, 80);
-	pass = desc_ready_generic(app, desc);
-	print_result("valid luminances", pass);
-	wp_image_description_v1_destroy(desc);
-	return pass;
+	return test_desc(app, "valid luminances", desc);
 }
 
 static int
@@ -849,7 +847,6 @@ test_mastering(struct app *app)
 		312700, 329000,
 	};
 	struct wp_image_description_v1 *desc;
-	int pass;
 
 	if (!(app->supported_features &
 		    (1u << WP_COLOR_MANAGER_V1_FEATURE_SET_MASTERING_DISPLAY_PRIMARIES))) {
@@ -867,10 +864,7 @@ test_mastering(struct app *app)
 	wp_image_description_creator_params_v1_set_mastering_luminance(
 		creator, 5, 1000);
 	desc = wp_image_description_creator_params_v1_create(creator);
-	pass = desc_ready_generic(app, desc);
-	print_result("mastering display primaries", pass);
-	wp_image_description_v1_destroy(desc);
-	return pass;
+	return test_desc(app, "mastering display primaries", desc);
 }
 
 static int
@@ -878,7 +872,6 @@ test_cll_fall(struct app *app)
 {
 	struct wp_image_description_creator_params_v1 *creator;
 	struct wp_image_description_v1 *desc;
-	int pass;
 
 	creator = wp_color_manager_v1_create_parametric_creator(app->color_manager);
 	wp_image_description_creator_params_v1_set_primaries_named(creator,
@@ -888,10 +881,7 @@ test_cll_fall(struct app *app)
 	wp_image_description_creator_params_v1_set_max_cll(creator, 1000);
 	wp_image_description_creator_params_v1_set_max_fall(creator, 500);
 	desc = wp_image_description_creator_params_v1_create(creator);
-	pass = desc_ready_generic(app, desc);
-	print_result("valid max_cll/max_fall", pass);
-	wp_image_description_v1_destroy(desc);
-	return pass;
+	return test_desc(app, "valid max_cll/max_fall", desc);
 }
 
 static int
@@ -900,22 +890,17 @@ test_surface_feedback(struct app *app)
 	struct wl_surface *surface;
 	struct wp_color_management_surface_feedback_v1 *feedback;
 	struct wp_image_description_v1 *desc;
-	struct desc_wait d = {0};
 	int pass;
 
 	if (!app->compositor) {
-		print_result("surface feedback", 0);
+		print_result("surface feedback preferred", 0);
 		return 0;
 	}
 	surface = wl_compositor_create_surface(app->compositor);
 	feedback = wp_color_manager_v1_get_surface_feedback(app->color_manager,
 		surface);
 	desc = wp_color_management_surface_feedback_v1_get_preferred(feedback);
-	wp_image_description_v1_add_listener(desc, &desc_listener, &d);
-	pass = wait_for_event(app, &d.ready, &d.failed, 2000);
-	print_result("surface feedback preferred", pass);
-	free(d.msg);
-	wp_image_description_v1_destroy(desc);
+	pass = test_desc(app, "surface feedback preferred", desc);
 	wp_color_management_surface_feedback_v1_destroy(feedback);
 	wl_surface_destroy(surface);
 	return pass;
@@ -925,11 +910,10 @@ static int
 test_icc(struct app *app)
 {
 	const char *path = getenv("WRENK_TEST_ICC");
-	struct stat st;
-	int fd;
 	struct wp_image_description_creator_icc_v1 *creator;
 	struct wp_image_description_v1 *desc;
-	int pass;
+	struct stat st;
+	int fd;
 
 	if (!(app->supported_features &
 		    (1u << WP_COLOR_MANAGER_V1_FEATURE_ICC_V2_V4))) {
@@ -955,10 +939,7 @@ test_icc(struct app *app)
 		(uint32_t)st.st_size);
 	desc = wp_image_description_creator_icc_v1_create(creator);
 	close(fd);
-	pass = desc_ready_generic(app, desc);
-	print_result("icc description", pass);
-	wp_image_description_v1_destroy(desc);
-	return pass;
+	return test_desc(app, "icc description", desc);
 }
 
 static struct app *
@@ -1042,11 +1023,30 @@ test_invalid_cll_fall(void)
 	return pass;
 }
 
+struct test_case {
+	const char *name;
+	int (*run)(struct app *app);
+};
+
+static const struct test_case tests[] = {
+	{ "output info", test_output_info },
+	{ "named primaries", test_named_primaries },
+	{ "named tf", test_named_tf },
+	{ "custom primaries", test_custom_primaries },
+	{ "valid luminances", test_luminances },
+	{ "mastering display primaries", test_mastering },
+	{ "valid max_cll/max_fall", test_cll_fall },
+	{ "surface feedback preferred", test_surface_feedback },
+	{ "icc description", test_icc },
+	{ NULL, NULL },
+};
+
 int
 cmd_test(int argc, char **argv)
 {
 	struct app *app;
 	int all_ok = 1;
+	size_t i;
 
 	app = app_connect_new();
 	if (!app)
@@ -1060,24 +1060,11 @@ cmd_test(int argc, char **argv)
 		return 1;
 	}
 
-	if (!test_output_info(app))
-		all_ok = 0;
-	if (!test_named_primaries(app))
-		all_ok = 0;
-	if (!test_named_tf(app))
-		all_ok = 0;
-	if (!test_custom_primaries(app))
-		all_ok = 0;
-	if (!test_luminances(app))
-		all_ok = 0;
-	if (!test_mastering(app))
-		all_ok = 0;
-	if (!test_cll_fall(app))
-		all_ok = 0;
-	if (!test_surface_feedback(app))
-		all_ok = 0;
-	if (!test_icc(app))
-		all_ok = 0;
+	for (i = 0; tests[i].name; i++) {
+		printf("-- %s --\n", tests[i].name);
+		if (!tests[i].run(app))
+			all_ok = 0;
+	}
 	app_destroy(app);
 
 	if (!test_invalid_cll_fall())
