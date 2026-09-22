@@ -68,13 +68,11 @@ registry_global(void *data, struct wl_registry *registry, uint32_t name,
 		app->compositor = wl_registry_bind(registry, name,
 			&wl_compositor_interface,
 			version < 5 ? version : 5);
-	} else if (strcmp(interface,
-			zwlr_output_power_manager_v1_interface.name) == 0) {
-		app->power_manager = wl_registry_bind(registry, name,
-			&zwlr_output_power_manager_v1_interface, 2);
 	} else if (strcmp(interface, wp_color_manager_v1_interface.name) == 0) {
+		uint32_t bind_version = version < 3 ? version : 3;
 		app->color_manager = wl_registry_bind(registry, name,
-			&wp_color_manager_v1_interface, 3);
+			&wp_color_manager_v1_interface, bind_version);
+		app->color_manager_version = bind_version;
 		wp_color_manager_v1_add_listener(app->color_manager,
 			&color_manager_listener, app);
 	}

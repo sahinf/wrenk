@@ -24,6 +24,47 @@ mode_name(uint32_t mode)
 	return "unknown";
 }
 
+static void
+power_registry_global(void *data, struct wl_registry *registry, uint32_t name,
+	const char *interface, uint32_t version)
+{
+	struct app *app = data;
+
+	if (strcmp(interface, zwlr_output_power_manager_v1_interface.name) == 0) {
+		uint32_t bind_version = version < 2 ? version : 2;
+		app->power_manager = wl_registry_bind(registry, name,
+			&zwlr_output_power_manager_v1_interface, bind_version);
+		app->power_manager_version = bind_version;
+	}
+}
+
+static void
+power_registry_global_remove(void *data, struct wl_registry *registry,
+	uint32_t name)
+{
+}
+
+static const struct wl_registry_listener power_registry_listener = {
+	.global = power_registry_global,
+	.global_remove = power_registry_global_remove,
+};
+
+static int
+bind_power_manager(struct app *app)
+{
+	struct wl_registry *registry;
+
+	if (app->power_manager)
+		return 0;
+	registry = wl_display_get_registry(app->display);
+	if (!registry)
+		return -1;
+	wl_registry_add_listener(registry, &power_registry_listener, app);
+	wl_display_roundtrip(app->display);
+	wl_registry_destroy(registry);
+	return app->power_manager ? 0 : -1;
+}
+
 static uint32_t
 percent_to_brightness(double percent)
 {
@@ -84,7 +125,7 @@ cmd_power(int argc, char **argv)
 	app_roundtrip(app);
 	app_roundtrip(app);
 
-	if (!app->power_manager) {
+	if (bind_power_manager(app) != 0) {
 		fprintf(stderr, "Error: output power manager not available\n");
 		app_destroy(app);
 		return 1;
@@ -181,8 +222,13 @@ cmd_brightness(int argc, char **argv)
 	app_roundtrip(app);
 	app_roundtrip(app);
 
-	if (!app->power_manager) {
+	if (bind_power_manager(app) != 0) {
 		fprintf(stderr, "Error: output power manager not available\n");
+		app_destroy(app);
+		return 1;
+	}
+	if (app->power_manager_version < 2) {
+		fprintf(stderr, "Error: brightness requires output power manager v2\n");
 		app_destroy(app);
 		return 1;
 	}
@@ -274,6 +320,7 @@ cmd_power_info(int argc, char **argv)
 	app_roundtrip(app);
 	app_roundtrip(app);
 
+	bind_power_manager(app);
 	if (app->power_manager) {
 		wl_list_for_each(output, &app->outputs, link) {
 			if (!output_matches(output, all, output_arg))

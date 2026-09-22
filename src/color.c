@@ -623,21 +623,6 @@ cmd_info(int argc, char **argv)
 	return errors ? 1 : 0;
 }
 
-struct info_wait {
-	int done;
-};
-
-static void
-test_info_done(void *data, struct wp_image_description_info_v1 *info)
-{
-	struct info_wait *w = data;
-	w->done = 1;
-}
-
-static const struct wp_image_description_info_v1_listener info_listener_test = {
-	.done = test_info_done,
-};
-
 static void
 print_result(const char *name, int pass)
 {
@@ -708,9 +693,9 @@ test_output_info(struct app *app)
 	wl_list_for_each(output, &app->outputs, link) {
 		struct wp_color_management_output_v1 *cm_output;
 		struct wp_image_description_v1 *desc;
-		struct desc_wait d = {0};
 		struct wp_image_description_info_v1 *info;
-		struct info_wait w = {0};
+		struct desc_wait d = {0};
+		struct info_ctx ctx = {0};
 
 		cm_output = wp_color_manager_v1_get_output(app->color_manager,
 			output->wl_output);
@@ -726,12 +711,12 @@ test_output_info(struct app *app)
 		}
 		free(d.msg);
 
+		ctx.output_name = output->name ? output->name : "<unknown>";
 		info = wp_image_description_v1_get_information(desc);
-		wp_image_description_info_v1_add_listener(info, &info_listener_test,
-			&w);
-		wait_for_event(app, &w.done, NULL, 2000);
-		print_result("output info done", w.done);
-		if (!w.done)
+		wp_image_description_info_v1_add_listener(info, &info_listener, &ctx);
+		wait_for_event(app, &ctx.done, NULL, 2000);
+		print_result("output info done", ctx.done);
+		if (!ctx.done)
 			ok = 0;
 		wp_image_description_v1_destroy(desc);
 		wp_color_management_output_v1_destroy(cm_output);

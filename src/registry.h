@@ -12,7 +12,9 @@ struct app {
 	struct wl_registry *registry;
 	struct wl_compositor *compositor;
 	struct zwlr_output_power_manager_v1 *power_manager;
+	uint32_t power_manager_version;
 	struct wp_color_manager_v1 *color_manager;
+	uint32_t color_manager_version;
 	struct wl_list outputs;
 
 	uint32_t supported_intents;
