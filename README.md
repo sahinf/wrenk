@@ -24,7 +24,7 @@ wrenk power-info [OUTPUT|*]
 wrenk features
 wrenk info [OUTPUT|*]
 wrenk icc OUTPUT > profile.icc
-wrenk run [--primaries ... --tf ... --luminances ... --icc ...] -- CMD
+wrenk run [--primaries ... --tf ... --luminances ... --max-cll ... --max-fall ... --icc ...] -- CMD
 wrenk test
 ```
 

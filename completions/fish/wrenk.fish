@@ -7,6 +7,8 @@ function __wrenk_run_flags
     echo --primaries
     echo --tf
     echo --luminances
+    echo --max-cll
+    echo --max-fall
     echo --icc
     echo --help
 end

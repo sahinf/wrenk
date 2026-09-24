@@ -48,6 +48,8 @@ _wrenk_run() {
 		'--primaries[color primaries]:primaries:(srgb bt2020 display_p3 adobe_rgb)' \
 		'--tf[transfer function]:tf:(bt1886 gamma22 gamma28 st240 ext_linear log_100 log_316 xvycc srgb ext_srgb st2084_pq st428 hlg compound_power_2_4)' \
 		'--luminances[luminance range min,max,ref]:luminances:' \
+		'--max-cll[maximum content light level]:max cll:' \
+		'--max-fall[maximum frame average light level]:max fall:' \
 		'--icc[ICC profile path]:icc profile:_files' \
 		'--help[show help]' \
 		'*::command:_command_names -e'

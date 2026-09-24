@@ -16,6 +16,8 @@ usage(void)
 		"  --primaries srgb|bt2020|display_p3|adobe_rgb|custom:rx,ry,gx,gy,bx,by,wx,wy\n"
 		"  --tf gamma22|srgb|pq|hlg|...\n"
 		"  --luminances min,max,ref\n"
+		"  --max-cll N\n"
+		"  --max-fall N\n"
 		"  --icc /path\n");
 }
 
@@ -50,6 +52,8 @@ cmd_run(int argc, char **argv)
 		{"primaries", required_argument, 0, 'p'},
 		{"tf", required_argument, 0, 't'},
 		{"luminances", required_argument, 0, 'l'},
+		{"max-cll", required_argument, 0, 'c'},
+		{"max-fall", required_argument, 0, 'f'},
 		{"icc", required_argument, 0, 'i'},
 		{"help", no_argument, 0, 'h'},
 		{0},
@@ -57,10 +61,12 @@ cmd_run(int argc, char **argv)
 	const char *primaries = NULL;
 	const char *tf = NULL;
 	const char *luminances = NULL;
+	const char *max_cll = NULL;
+	const char *max_fall = NULL;
 	const char *icc = NULL;
 	int c;
 
-	while ((c = getopt_long(argc, argv, "+p:t:l:i:h", opts, NULL)) != -1) {
+	while ((c = getopt_long(argc, argv, "+p:t:l:c:f:i:h", opts, NULL)) != -1) {
 		switch (c) {
 		case 'p':
 			primaries = optarg;
@@ -70,6 +76,12 @@ cmd_run(int argc, char **argv)
 			break;
 		case 'l':
 			luminances = optarg;
+			break;
+		case 'c':
+			max_cll = optarg;
+			break;
+		case 'f':
+			max_fall = optarg;
 			break;
 		case 'i':
 			icc = optarg;
@@ -92,6 +104,8 @@ cmd_run(int argc, char **argv)
 	unsetenv("WRENK_PRIMARIES");
 	unsetenv("WRENK_TF");
 	unsetenv("WRENK_LUMINANCES");
+	unsetenv("WRENK_MAX_CLL");
+	unsetenv("WRENK_MAX_FALL");
 	unsetenv("WRENK_ICC");
 	if (primaries)
 		setenv("WRENK_PRIMARIES", primaries, 1);
@@ -99,6 +113,10 @@ cmd_run(int argc, char **argv)
 		setenv("WRENK_TF", tf, 1);
 	if (luminances)
 		setenv("WRENK_LUMINANCES", luminances, 1);
+	if (max_cll)
+		setenv("WRENK_MAX_CLL", max_cll, 1);
+	if (max_fall)
+		setenv("WRENK_MAX_FALL", max_fall, 1);
 	if (icc)
 		setenv("WRENK_ICC", icc, 1);
 

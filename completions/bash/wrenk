@@ -51,7 +51,7 @@ _wrenk() {
 			esac
 			;;
 		run)
-			local -a run_flags=(--primaries --tf --luminances --icc --help)
+			local -a run_flags=(--primaries --tf --luminances --max-cll --max-fall --icc --help)
 			case "$prev" in
 				--primaries)
 					_wrenk_complete "srgb bt2020 display_p3 adobe_rgb"

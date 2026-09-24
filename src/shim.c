@@ -348,19 +348,35 @@ parse_luminances(const char *str, uint32_t *min, uint32_t *max,
 	return 0;
 }
 
+static int
+parse_light_level(const char *str, uint32_t *out)
+{
+	char *end;
+	unsigned long v;
+
+	errno = 0;
+	v = strtoul(str, &end, 10);
+	if (end == str || *end != '\0' || errno == ERANGE || v > UINT32_MAX)
+		return -1;
+	*out = (uint32_t)v;
+	return 0;
+}
+
 static struct wp_image_description_v1 *
 build_description(int *out_fd)
 {
 	const char *primaries_env = getenv("WRENK_PRIMARIES");
 	const char *tf_env = getenv("WRENK_TF");
 	const char *luminances_env = getenv("WRENK_LUMINANCES");
+	const char *max_cll_env = getenv("WRENK_MAX_CLL");
+	const char *max_fall_env = getenv("WRENK_MAX_FALL");
 	const char *icc_env = getenv("WRENK_ICC");
 	struct wp_image_description_creator_icc_v1 *icc_creator;
 	struct wp_image_description_creator_params_v1 *param_creator;
 	struct wp_image_description_v1 *desc;
 	struct stat st;
 	int32_t custom_primaries[8];
-	uint32_t p, tf, min, max, ref;
+	uint32_t p, tf, min, max, ref, cll, fall;
 	int fd;
 
 	*out_fd = -1;
@@ -470,6 +486,28 @@ build_description(int *out_fd)
 		}
 		wp_image_description_creator_params_v1_set_luminances(param_creator,
 			min, max, ref);
+	}
+
+	if (max_cll_env) {
+		if (parse_light_level(max_cll_env, &cll) != 0) {
+			fprintf(stderr,
+				"wrenkshim: bad max cll\n");
+			wp_image_description_creator_params_v1_destroy(param_creator);
+			return NULL;
+		}
+		wp_image_description_creator_params_v1_set_max_cll(param_creator,
+			cll);
+	}
+
+	if (max_fall_env) {
+		if (parse_light_level(max_fall_env, &fall) != 0) {
+			fprintf(stderr,
+				"wrenkshim: bad max fall\n");
+			wp_image_description_creator_params_v1_destroy(param_creator);
+			return NULL;
+		}
+		wp_image_description_creator_params_v1_set_max_fall(param_creator,
+			fall);
 	}
 
 	desc = wp_image_description_creator_params_v1_create(param_creator);
