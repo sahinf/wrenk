@@ -11,15 +11,16 @@ usage(void)
 {
 	printf("usage: wrenk <cmd> [args...]\n"
 		"\n"
-		"  power on|off|toggle [OUTPUT|*]  set output power\n"
-		"  brightness OUTPUT VALUE         set brightness in percent\n"
-		"  power-info [OUTPUT|*]           show power and brightness state\n"
+		"  power on|off|toggle [PATTERN]   set output power\n"
+		"  brightness PATTERN VALUE        set brightness in percent\n"
+		"  power-info [PATTERN]            show power and brightness state\n"
 		"  features                        list what the compositor supports\n"
 		"  info [OUTPUT|*]                 show output color descriptions\n"
 		"  icc OUTPUT                      write the output profile to stdout\n"
 		"  run [DESC] -- CMD               launch CMD with tagged surfaces\n"
 		"  test                            run the conformance battery\n"
-		"  help                            show this help\n");
+		"  help                            show this help\n"
+		"  --except PAT excludes matches for power, brightness, power-info\n");
 }
 
 int

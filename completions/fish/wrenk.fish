@@ -30,6 +30,9 @@ complete -c wrenk -n '__fish_seen_subcommand_from power' -n '__fish_is_nth_token
 complete -c wrenk -n '__fish_seen_subcommand_from brightness' -n '__fish_is_nth_token 3' -a '(__wrenk_outputs)'
 
 complete -c wrenk -n '__fish_seen_subcommand_from power-info' -n '__fish_is_nth_token 3' -a '(__wrenk_outputs)'
+complete -c wrenk -n '__fish_seen_subcommand_from power' -l except -a '(__wrenk_outputs)'
+complete -c wrenk -n '__fish_seen_subcommand_from brightness' -l except -a '(__wrenk_outputs)'
+complete -c wrenk -n '__fish_seen_subcommand_from power-info' -l except -a '(__wrenk_outputs)'
 complete -c wrenk -n '__fish_seen_subcommand_from info' -n '__fish_is_nth_token 3' -a '(__wrenk_outputs)'
 complete -c wrenk -n '__fish_seen_subcommand_from icc' -n '__fish_is_nth_token 3' -a '(__wrenk_outputs)'
 

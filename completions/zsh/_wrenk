@@ -29,14 +29,22 @@ _wrenk_cmds() {
 
 _wrenk_power() {
 	_arguments -C \
+		'--except[exclude matching outputs]:output:_wrenk_outputs' \
 		'1:mode:(on off toggle)' \
 		'2::output:_wrenk_outputs'
 }
 
 _wrenk_brightness() {
 	_arguments -C \
+		'--except[exclude matching outputs]:output:_wrenk_outputs' \
 		'1:output:_wrenk_outputs' \
 		'2:brightness value:'
+}
+
+_wrenk_power_info() {
+	_arguments -C \
+		'--except[exclude matching outputs]:output:_wrenk_outputs' \
+		'1::output:_wrenk_outputs'
 }
 
 _wrenk_single_output() {
@@ -68,7 +76,8 @@ case "$state" in
 		case "$line[1]" in
 			power) _wrenk_power ;;
 			brightness) _wrenk_brightness ;;
-			power-info|info|icc) _wrenk_single_output ;;
+			power-info) _wrenk_power_info ;;
+		info|icc) _wrenk_single_output ;;
 			run) _wrenk_run ;;
 			*) _wrenk_cmds ;;
 		esac

@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <string.h>
 #include <getopt.h>
+#include <fnmatch.h>
 #include <math.h>
 #include <stdint.h>
 #include "power.h"
@@ -82,11 +83,54 @@ brightness_to_percent(uint32_t value)
 }
 
 static int
-output_matches(struct output *output, int all, const char *name)
+pattern_matches(const char *pattern, struct output *output)
 {
-	if (all)
+	if (strcmp(pattern, "*") == 0)
 		return 1;
-	return output->name && name && strcmp(output->name, name) == 0;
+	return output->name && fnmatch(pattern, output->name, 0) == 0;
+}
+
+static int
+output_matches(struct output *output, int all, const char *name,
+	const char *except)
+{
+	int match;
+
+	if (all)
+		match = 1;
+	else if (!name)
+		match = 0;
+	else
+		match = pattern_matches(name, output);
+	if (!match)
+		return 0;
+	if (except && pattern_matches(except, output))
+		return 0;
+	return 1;
+}
+
+static int
+strip_except_arg(int *argc, char **argv, const char **except)
+{
+	int i, j;
+
+	*except = NULL;
+	for (i = 0, j = 0; i < *argc; i++) {
+		if (strcmp(argv[i], "--except") == 0) {
+			if (++i >= *argc) {
+				fprintf(stderr,
+					"Error: --except needs a pattern\n");
+				return -1;
+			}
+			*except = argv[i];
+		} else if (strncmp(argv[i], "--except=", 9) == 0) {
+			*except = argv[i] + 9;
+		} else {
+			argv[j++] = argv[i];
+		}
+	}
+	*argc = j;
+	return 0;
 }
 
 int
@@ -95,11 +139,14 @@ cmd_power(int argc, char **argv)
 	struct app *app;
 	struct output *output;
 	const char *mode_arg, *output_arg = NULL;
+	const char *except = NULL;
 	uint32_t mode;
 	int all = 0;
 
+	if (strip_except_arg(&argc, argv, &except) != 0)
+		return 1;
 	if (argc < 2) {
-		fprintf(stderr, "Error: usage: power on|off|toggle [OUTPUT|*]\n");
+		fprintf(stderr, "Error: usage: power on|off|toggle [PATTERN] [--except PATTERN]\n");
 		return 1;
 	}
 	mode_arg = argv[1];
@@ -133,7 +180,7 @@ cmd_power(int argc, char **argv)
 
 	int found = 0;
 	wl_list_for_each(output, &app->outputs, link) {
-		if (!output_matches(output, all, output_arg))
+		if (!output_matches(output, all, output_arg, except))
 			continue;
 		found = 1;
 		output_ensure_power(output);
@@ -152,7 +199,7 @@ cmd_power(int argc, char **argv)
 	wl_list_for_each(output, &app->outputs, link) {
 		uint32_t set_mode;
 
-		if (!output_matches(output, all, output_arg))
+		if (!output_matches(output, all, output_arg, except))
 			continue;
 		if (!output->power)
 			continue;
@@ -171,7 +218,7 @@ cmd_power(int argc, char **argv)
 
 	int failed = 0;
 	wl_list_for_each(output, &app->outputs, link) {
-		if (!output_matches(output, all, output_arg))
+		if (!output_matches(output, all, output_arg, except))
 			continue;
 		if (output->failed) {
 			fprintf(stderr, "Error: output '%s' power control failed\n",
@@ -190,13 +237,16 @@ cmd_brightness(int argc, char **argv)
 	struct app *app;
 	struct output *output;
 	const char *output_arg, *value_arg;
+	const char *except = NULL;
 	int relative = 0;
 	int all = 0;
 	double percent;
 	char *end;
 
+	if (strip_except_arg(&argc, argv, &except) != 0)
+		return 1;
 	if (argc < 3) {
-		fprintf(stderr, "Error: usage: brightness OUTPUT VALUE\n");
+		fprintf(stderr, "Error: usage: brightness PATTERN VALUE [--except PATTERN]\n");
 		return 1;
 	}
 	output_arg = argv[1];
@@ -235,7 +285,7 @@ cmd_brightness(int argc, char **argv)
 
 	int found = 0;
 	wl_list_for_each(output, &app->outputs, link) {
-		if (!output_matches(output, all, output_arg))
+		if (!output_matches(output, all, output_arg, except))
 			continue;
 		found = 1;
 		output_ensure_power(output);
@@ -252,7 +302,7 @@ cmd_brightness(int argc, char **argv)
 	wl_list_for_each(output, &app->outputs, link) {
 		double p = percent;
 
-		if (!output_matches(output, all, output_arg))
+		if (!output_matches(output, all, output_arg, except))
 			continue;
 		if (!output->power)
 			continue;
@@ -287,7 +337,7 @@ cmd_brightness(int argc, char **argv)
 
 	int failed = 0;
 	wl_list_for_each(output, &app->outputs, link) {
-		if (!output_matches(output, all, output_arg))
+		if (!output_matches(output, all, output_arg, except))
 			continue;
 		if (output->failed) {
 			fprintf(stderr,
@@ -307,8 +357,11 @@ cmd_power_info(int argc, char **argv)
 	struct app *app;
 	struct output *output;
 	const char *output_arg = NULL;
+	const char *except = NULL;
 	int all = 0;
 
+	if (strip_except_arg(&argc, argv, &except) != 0)
+		return 1;
 	if (argc >= 2)
 		output_arg = argv[1];
 	if (!output_arg || strcmp(output_arg, "*") == 0)
@@ -323,7 +376,7 @@ cmd_power_info(int argc, char **argv)
 	bind_power_manager(app);
 	if (app->power_manager) {
 		wl_list_for_each(output, &app->outputs, link) {
-			if (!output_matches(output, all, output_arg))
+			if (!output_matches(output, all, output_arg, except))
 				continue;
 			output_ensure_power(output);
 		}
@@ -332,7 +385,7 @@ cmd_power_info(int argc, char **argv)
 
 	int found = 0;
 	wl_list_for_each(output, &app->outputs, link) {
-		if (!output_matches(output, all, output_arg))
+		if (!output_matches(output, all, output_arg, except))
 			continue;
 		found = 1;
 

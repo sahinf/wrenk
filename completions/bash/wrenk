@@ -33,6 +33,11 @@ _wrenk() {
 		return
 	fi
 
+	if [[ "$prev" == --except ]]; then
+		_wrenk_complete "$(_wrenk_outputs)"
+		return
+	fi
+
 	case "$cmd" in
 		power)
 			case "$cword" in

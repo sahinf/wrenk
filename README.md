@@ -18,9 +18,9 @@ Completions install system wide with the build.
 ## Use
 
 ```
-wrenk power on|off|toggle [OUTPUT|*]
-wrenk brightness OUTPUT VALUE
-wrenk power-info [OUTPUT|*]
+wrenk power on|off|toggle [PATTERN] [--except PAT]
+wrenk brightness PATTERN VALUE [--except PAT]
+wrenk power-info [PATTERN] [--except PAT]
 wrenk features
 wrenk info [OUTPUT|*]
 wrenk icc OUTPUT > profile.icc
@@ -28,7 +28,12 @@ wrenk run [--primaries ... --tf ... --luminances ... --max-cll ... --max-fall ..
 wrenk test
 ```
 
-VALUE is percent. A leading sign makes it relative like `brightnessctl`
+VALUE is percent. A leading sign makes it relative like `brightnessctl`. OUTPUT accepts glob patterns like `DP-*`. `--except PAT` excludes matches for the power commands.
+
+```
+wrenk power off '*' --except 'eDP-1'
+wrenk brightness 'DP-*' 60
+```
 
 `features` prints what the compositor advertised. `info` prints every event the compositor sends for each output description. `icc` writes the output profile to stdout.
 
